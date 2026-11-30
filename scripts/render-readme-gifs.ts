@@ -39,13 +39,15 @@ type Step =
   | { hoverOn: string }                            // mouse over the last occurrence of a text
   | { unhover: true }
   | { erase: number }                              // backspace n characters
-  | { fix: [string, string] };                     // backspace to the last occurrence of a text, retype it fixed
+  | { fix: [string, string] }                      // backspace to the last occurrence of a text, retype it fixed
+  | { replace: [string, string] };                 // edit the last occurrence of a text in place
 
 interface Scene {
   name: string;
   out: string;
   source: string;                                  // file in the example project
-  lines: number;                                   // visible editor lines
+  lines: number;                                   // visible editor lines (the view scrolls with the cursor)
+  width?: number;                                  // window width in px (default WIDTH)
   typeFrom: number;                                // first line (1-based) that is typed; the rest is already there
   after: Step[];                                   // what happens once the file is typed
 }
@@ -74,6 +76,34 @@ const SCENES: Scene[] = [
       { hoverOn: 'total =' }, { pause: 400 },
     ],
   },
+  {
+    name: 'guide',
+    out: 'images/guide.gif',
+    source: 'src/guide.js',
+    lines: 53,
+    width: 800,
+    typeFrom: 38,
+    after: [
+      { check: true }, { pause: 60 },
+      { hoverOn: 'toLower,' }, { pause: 300 },
+      { unhover: true }, { pause: 20 },
+      { replace: ['toLower,', 'map(toLower),'] },
+      { check: true }, { pause: 60 },
+      { hoverOn: 'slugs =' }, { pause: 250 },
+      { unhover: true },
+      { hoverOn: 'latestSlug =' }, { pause: 250 },
+      { unhover: true }, { pause: 20 },
+      { hoverOn: 'draft =' }, { pause: 300 },
+      { unhover: true }, { pause: 20 },
+      { replace: ["'publised'", "'draft'"] },
+      { check: true }, { pause: 40 },
+      { hoverOn: 's.length' }, { pause: 300 },
+      { unhover: true }, { pause: 20 },
+      { replace: ['Maybe String', 'Maybe Number'] },
+      { check: true }, { pause: 60 },
+      { hoverOn: 'slugLength =' }, { pause: 400 },
+    ],
+  },
 ];
 
 /** The text already in the editor, and the steps that type the rest of the file. */
@@ -99,7 +129,7 @@ const FONT = 'DejaVu Sans Mono';
 const FONT_SIZE = 15;
 const CHAR_W = FONT_SIZE * 0.6021;                 // DejaVu Sans Mono advance
 const LINE_H = 22;
-const WIDTH = 706;
+const DEFAULT_WIDTH = 706;
 const TITLE_H = 38;
 const TAB_H = 34;
 const TOP = TITLE_H + TAB_H + 12;                  // first baseline area
@@ -247,7 +277,19 @@ async function startServer(file: string, text: string) {
 // ─── Frames ──────────────────────────────────────────────────────────────────
 
 interface Popup { line: number; col: number; diagnostics: Diagnostic[]; markdown: string | null }
-interface State { text: string; diagnostics: Diagnostic[]; popup: Popup | null; mouse: [number, number] | null }
+interface State {
+  text: string; diagnostics: Diagnostic[]; popup: Popup | null; mouse: [number, number] | null;
+  cursor: number | null;                           // offset of the cursor; null is the end of the text
+  top: number;                                     // first visible line (0-based)
+}
+
+/** Scrolls the view as little as possible so that a line is visible. */
+function reveal(scene: Scene, state: State, line: number) {
+  if (line < state.top) state.top = line;
+  else if (line > state.top + scene.lines - 1) state.top = line - scene.lines + 1;
+}
+
+const lineOf = (text: string, offset: number) => text.slice(0, offset).split('\n').length - 1;
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -287,12 +329,16 @@ function hoverRows(markdown: string, tokenize: (t: string, l: 'js' | 'hm') => To
 }
 
 function renderFrame(scene: Scene, state: State, tokenize: (t: string, l: 'js' | 'hm') => Token[][]): string {
+  const WIDTH = scene.width ?? DEFAULT_WIDTH;
   const height = TOP + scene.lines * LINE_H + 18;
   const lines = state.text.split('\n');
-  const cursorLine = lines.length - 1;
-  const cursorCol = lines[cursorLine].length;
+  const beforeCursor = state.text.slice(0, state.cursor ?? state.text.length).split('\n');
+  const cursorLine = beforeCursor.length - 1;
+  const cursorCol = beforeCursor[cursorLine].length;
   const rows = tokenize(state.text, 'js');
-  const baseline = (i: number) => TOP + i * LINE_H + 5;
+  const top = state.top;
+  const visible = (l: number) => l >= top && l < top + scene.lines;
+  const baseline = (l: number) => TOP + (l - top) * LINE_H + 5;
   const colX = (col: number) => GUTTER + col * CHAR_W;
   const parts: string[] = [];
 
@@ -306,22 +352,22 @@ function renderFrame(scene: Scene, state: State, tokenize: (t: string, l: 'js' |
   parts.push(`<text x="15" y="${TITLE_H + 22}" fill="${C.jsIcon}" font-family="DejaVu Sans" font-weight="bold" font-size="12">JS</text>`);
   parts.push(`<text x="40" y="${TITLE_H + 22}" fill="#FFFFFF" font-family="DejaVu Sans" font-size="13">${esc(path.basename(scene.source))}</text>`);
 
-  for (let i = 0; i < scene.lines; i++) {
-    const active = i === cursorLine;
-    parts.push(`<text x="${GUTTER - 14}" y="${baseline(i)}" fill="${active ? C.lineNoActive : C.lineNo}" text-anchor="end">${i + 1}</text>`);
+  for (let l = top; l < top + scene.lines; l++) {
+    const active = l === cursorLine;
+    parts.push(`<text x="${GUTTER - 14}" y="${baseline(l)}" fill="${active ? C.lineNoActive : C.lineNo}" text-anchor="end">${l + 1}</text>`);
   }
-  rows.forEach((tokens, i) => parts.push(textRow(tokens, GUTTER, baseline(i))));
+  rows.forEach((tokens, l) => { if (visible(l)) parts.push(textRow(tokens, GUTTER, baseline(l))); });
 
   for (const d of state.diagnostics.filter(d => d.severity === 1 || d.severity === 2)) {
     for (let l = d.range.start.line; l <= d.range.end.line; l++) {
       const from = l === d.range.start.line ? d.range.start.character : 0;
       const to = Math.min(l === d.range.end.line ? d.range.end.character : Infinity, lines[l]?.length ?? 0);
-      if (to <= from) continue;
+      if (to <= from || !visible(l)) continue;
       parts.push(squiggle(colX(from), colX(to), baseline(l) + 4));
     }
   }
 
-  if (!state.popup) {
+  if (!state.popup && visible(cursorLine)) {
     parts.push(`<rect x="${colX(cursorCol).toFixed(1)}" y="${baseline(cursorLine) - 14}" width="2" height="19" fill="${C.cursor}"/>`);
   }
 
@@ -343,7 +389,9 @@ function renderFrame(scene: Scene, state: State, tokenize: (t: string, l: 'js' |
     const w = Math.ceil(longest * CHAR_W * (13 / FONT_SIZE) + padX * 2);
     const h = allRows.length * rowH + (blocks.length - 1) * 9 + 12;
     const x = Math.max(8, Math.min(colX(p.col) - 40, WIDTH - w - 8));
-    const y = baseline(p.line) - 16 - h - 4;
+    // Above the line, as VS Code does, or below it when there is no room.
+    const above = baseline(p.line) - 16 - h - 4;
+    const y = above >= TITLE_H + TAB_H ? above : baseline(p.line) + 10;
     parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="${C.hoverBg}" stroke="${C.hoverBorder}"/>`);
     let rowY = y + 6 + 14;
     blocks.forEach((block, bi) => {
@@ -381,7 +429,8 @@ async function renderScene(scene: Scene, example: string, tokenize: (t: string, 
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, initial);
   const server = await startServer(file, initial);
-  const state: State = { text: initial, diagnostics: [], popup: null, mouse: null };
+  const state: State = { text: initial, diagnostics: [], popup: null, mouse: null, cursor: null, top: 0 };
+  reveal(scene, state, lineOf(state.text, state.text.length));
   const frames: { svg: string; delay: number }[] = [];
   const emit = (delay: number) => {
     const svg = renderFrame(scene, state, tokenize);
@@ -393,8 +442,10 @@ async function renderScene(scene: Scene, example: string, tokenize: (t: string, 
   try {
     emit(4);
     const type = (text: string, chunk: number) => {
+      state.cursor = null;
       for (let i = 0; i < text.length; i += chunk) {
         state.text += text.slice(i, i + chunk);
+        reveal(scene, state, lineOf(state.text, state.text.length));
         // Typing makes the squiggles out of date; VS Code keeps them until the
         // server answers, which `check` models.
         emit(4);
@@ -412,7 +463,23 @@ async function renderScene(scene: Scene, example: string, tokenize: (t: string, 
       return at;
     };
     for (const step of steps) {
-      if ('fix' in step) {
+      if ('replace' in step) {
+        const [wrong, right] = step.replace;
+        const at = lastOccurrence(wrong);
+        reveal(scene, state, lineOf(state.text, at));
+        // Select nothing, just backspace the old text and type the new one.
+        for (let i = wrong.length; i > 0; i--) {
+          state.text = state.text.slice(0, at + i - 1) + state.text.slice(at + i);
+          state.cursor = at + i - 1;
+          emit(6);
+        }
+        if (frames.length) frames[frames.length - 1].delay += 20;
+        for (let i = 1; i <= right.length; i++) {
+          state.text = state.text.slice(0, at + i - 1) + right[i - 1] + state.text.slice(at + i - 1);
+          state.cursor = at + i;
+          emit(5);
+        }
+      } else if ('fix' in step) {
         const [wrong, right] = step.fix;
         const at = lastOccurrence(wrong);
         const rest = state.text.slice(at + wrong.length);
@@ -439,6 +506,7 @@ async function renderScene(scene: Scene, example: string, tokenize: (t: string, 
           const before = pos.line < e.line || (pos.line === e.line && pos.character <= e.character);
           return after && before && (d.severity === 1 || d.severity === 2);
         };
+        reveal(scene, state, pos.line);
         state.mouse = [pos.line, pos.character];
         emit(30);
         state.popup = {
