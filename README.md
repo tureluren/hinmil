@@ -20,7 +20,13 @@ in any editor with an LSP client, and as a command-line checker for CI.
 const lineTotal = (quantity, unitPrice) => quantity * unitPrice;
 ```
 
-![A call with a string where a number is expected: HinMil underlines it, the hover shows the type mismatch, and after the fix the hover shows the inferred type total :: Number](images/diagnostics.gif)
+**Functional: a lookup that can miss.** `find` may return nothing, and HinMil knows it. Optional chaining fixes it, and the composed `grossPrice` gets its type without a single annotation.
+
+![Functional style: priceOf reads .price on the result of products.find, HinMil underlines it because find can return Undefined; after changing it to ?.price ?? 0 the hover on the unannotated grossPrice shows ([Product], String) -> Number](images/functional.gif)
+
+**Object-oriented: a fluent shopping cart.** Classes, `this` and chained methods are checked too: one annotation per method, and a price typed as text is caught at the call.
+
+![Object-oriented style: a Cart class with add and total methods; a price passed as the text "2.80" is underlined; after the fix cart is a Cart and due is a Number](images/classes.gif)
 
 On top of the checker sit the editor features you would expect: hover types,
 diagnostics, completion, signature help, quick fixes, rename, and an outline
@@ -135,18 +141,6 @@ Hindley-Milner is in [TYPE-SYSTEM.md](TYPE-SYSTEM.md).
 Every example below is also on the [website](https://tureluren.github.io/hinmil/), and a test checks that
 HinMil reports exactly what the comments say: `// → T` is the type HinMil
 infers for the binding above, `// ✗ …` the error it reports on the line above.
-
-### Functional: a lookup that can miss
-
-`find` may return nothing, and HinMil knows it. Optional chaining fixes it, and the composed `grossPrice` gets its type without a single annotation.
-
-![Functional style: priceOf reads .price on the result of products.find, HinMil underlines it because find can return Undefined; after changing it to ?.price ?? 0 the hover on the unannotated grossPrice shows ([Product], String) -> Number](images/functional.gif)
-
-### Object-oriented: a fluent shopping cart
-
-Classes, `this` and chained methods are checked too: one annotation per method, and a price typed as text is caught at the call.
-
-![Object-oriented style: a Cart class with add and total methods; a price passed as the text "2.80" is underlined; after the fix cart is a Cart and due is a Number](images/classes.gif)
 
 ### Objects
 
