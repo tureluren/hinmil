@@ -130,10 +130,255 @@ Hindley-Milner is in [TYPE-SYSTEM.md](TYPE-SYSTEM.md).
 
 ---
 
+## Examples
+
+Every example below is also on the [website](https://tureluren.github.io/hinmil/), and a test checks that
+HinMil reports exactly what the comments say: `// → T` is the type HinMil
+infers for the binding above, `// ✗ …` the error it reports on the line above.
+
+### Functional: a lookup that can miss
+
+`find` may return nothing, and HinMil knows it. Optional chaining fixes it, and the composed `grossPrice` gets its type without a single annotation.
+
+![Functional style: priceOf reads .price on the result of products.find, HinMil underlines it because find can return Undefined; after changing it to ?.price ?? 0 the hover on the unannotated grossPrice shows ([Product], String) -> Number](images/functional.gif)
+
+### Object-oriented: a fluent shopping cart
+
+Classes, `this` and chained methods are checked too: one annotation per method, and a price typed as text is caught at the call.
+
+![Object-oriented style: a Cart class with add and total methods; a price passed as the text "2.80" is underlined; after the fix cart is a Cart and due is a Number](images/classes.gif)
+
+### Objects
+
+Describe the shape of your data once. Typos and missing fields are caught; extra fields are fine where you say so.
+
+```javascript
+// Customer :: { name :: String, email :: String, vatNumber :: String | Null }
+
+// mailLine :: Customer -> String
+const mailLine = c => c.name + " <" + c.emial + ">";
+// ✗ Property 'emial' does not exist on type 'Customer'
+
+// sendInvoice :: { email :: String, ...rest } -> String
+const sendInvoice = to => "Invoice sent to " + to.email;
+
+const sent = sendInvoice ({ email: "info@acme.test", name: "Acme" });
+// → String
+const lost = sendInvoice ({ name: "Acme" });
+// ✗ Missing required field 'email' on argument
+```
+
+### Null checks
+
+A value that can be null or missing has to be checked before use. After the check, HinMil knows it is safe.
+
+```javascript
+// Customer :: { name :: String, phone :: String | Null }
+
+// callLink :: Customer -> String
+const callLink = c => "tel:" + c.phone.replace (" ", "");
+// ✗ Property 'replace' does not exist on type 'Null' in union 'Null | String'
+
+// safeCallLink :: Customer -> String
+const safeCallLink = c =>
+  c.phone === null ? "" : "tel:" + c.phone.replace (" ", "");
+
+// phoneOf :: ([Customer], String) -> String | Null
+const phoneOf = (customers, name) => customers.find (c => c.name === name).phone;
+// ✗ Property 'phone' does not exist on type 'Undefined'
+```
+
+### Async
+
+Promises and async/await are typed end to end: returned promises, await and Promise.all.
+
+```javascript
+// User :: { id :: Number, name :: String, email :: String }
+
+// fetchUser :: Number -> Promise Error User
+const fetchUser = async id => {
+  const res = await fetch ("/api/users/" + id);
+  return res.json ();
+};
+
+// namesOf :: [Number] -> Promise Error [String]
+const namesOf = async ids => {
+  const users = await Promise.all (ids.map (fetchUser));
+  return users.map (u => u.name);
+};
+
+// greeting :: Number -> Promise Error String
+const greeting = async id => {
+  const user = await fetchUser (id);
+  return "Hello " + user.nmae;
+  // ✗ Property 'nmae' does not exist on type 'User'
+};
+```
+
+### React
+
+Components are functions too: props are checked in every JSX element, string unions included.
+
+```javascript
+// Badge :: { label :: String, tone :: 'info' | 'warning' | 'danger' } -> ReactElement
+const Badge = ({ label, tone }) => <span className={"badge " + tone}>{label}</span>;
+
+const overdue = <Badge label="Overdue" tone="danger" />;
+
+const typo = <Badge label="Overdue" tone="dangr" />;
+// ✗ Type mismatch: … 'dangr'
+const empty = <Badge tone="info" />;
+// ✗ Missing required field 'label' on argument
+```
+
+### Inference
+
+No annotations at all: HinMil works out the most general type of every function by itself.
+
+```javascript
+const compose = (f, g) => x => f (g (x));
+// → (a -> b, c -> a) -> c -> b
+
+const flip = f => b => a => f (a) (b);
+// → (a -> b -> c) -> b -> a -> c
+
+const always = a => _ => a;
+// → a -> b -> a
+```
+
+### Currying
+
+Curried signatures are the natural form. Partial application keeps the types precise.
+
+```javascript
+// add :: Number -> Number -> Number
+const add = a => b => a + b;
+
+// map :: (a -> b) -> [a] -> [b]
+const map = f => xs => xs.map (x => f (x));
+
+const incrementAll = map (add (1));
+// → [Number] -> [Number]
+
+const ok = incrementAll ([1, 2, 3]);
+// → [Number]
+const bad = incrementAll (["1", "2"]);
+// ✗ Type mismatch: Cannot unify 'String' with 'Number'
+```
+
+### pipe
+
+Every link of a pipeline is checked: the output of one step must fit the input of the next.
+
+```javascript
+// pipe :: ((a -> b), (b -> c), ..., (y -> z)) -> a -> z
+const pipe = (...fns) => fns.reduce ((acc, fn) => x => fn (acc (x)));
+
+// Order :: { total :: Number, paid :: Boolean }
+
+// unpaid :: [Order] -> [Order]
+const unpaid = orders => orders.filter (o => !o.paid);
+
+// totals :: [Order] -> [Number]
+const totals = orders => orders.map (o => o.total);
+
+// sum :: [Number] -> Number
+const sum = xs => xs.reduce ((a, b) => a + b, 0);
+
+const outstanding = pipe (unpaid, totals, sum);
+// → [Order] -> Number
+const broken = pipe (unpaid, sum);
+// ✗ Type mismatch: Cannot unify 'Number' with 'Order'
+```
+
+### Maybe
+
+Sum types in one line. Constructors are plain functions, and checking the tag narrows the type.
+
+```javascript
+// Maybe :: Just a | Nothing
+
+// Just :: a -> Maybe a
+const Just = value => ({ tag: "Just", value });
+
+// Nothing :: Maybe a
+const Nothing = { tag: "Nothing" };
+
+// head :: [a] -> Maybe a
+const head = xs => xs.length > 0 ? Just (xs[0]) : Nothing;
+
+// withDefault :: (a, Maybe a) -> a
+const withDefault = (fallback, m) => m.tag === "Just" ? m.value : fallback;
+
+const first = withDefault (0, head ([3, 1, 2]));
+// → Number
+const wrong = withDefault ("none", head ([3, 1, 2]));
+// ✗ Type mismatch: Cannot unify 'Number' with 'String'
+```
+
+### Either
+
+Errors as values: chain runs steps that can fail, and the error types have to line up.
+
+```javascript
+// Either :: Left e | Right a
+
+// Left :: e -> Either e a
+const Left = error => ({ tag: "Left", error });
+
+// Right :: a -> Either e a
+const Right = value => ({ tag: "Right", value });
+
+// parseAge :: String -> Either String Number
+const parseAge = s =>
+  Number.isNaN (Number (s)) ? Left ("not a number: " + s) : Right (Number (s));
+
+// chain :: (a -> Either e b) -> Either e a -> Either e b
+const chain = f => m => m.tag === "Right" ? f (m.value) : m;
+
+// adult :: Number -> Either String Number
+const adult = n => n >= 18 ? Right (n) : Left ("too young");
+
+const checked = chain (adult) (parseAge ("42"));
+// → Either String Number
+const mixed = chain (parseAge) (parseAge ("42"));
+// ✗ Type mismatch: Cannot unify 'Number' with 'String'
+```
+
+### Functor
+
+Higher-kinded types: one fmap for arrays and for your own Box. Functor is declared once for your project (a single line in its types file).
+
+```javascript
+// Declared once for the project (in its types file):
+// ::constraint Functor f { f :: { map :: f a ~> (a -> b) -> f b } }
+
+// fmap :: Functor f => (a -> b) -> f a -> f b
+const fmap = fn => functor => functor.map (fn);
+
+class Box {
+  // Box :: a -> Box a
+  constructor (value) { this.value = value; }
+
+  // Box#map :: Box a ~> (a -> b) -> Box b
+  map (fn) { return new Box (fn (this.value)); }
+}
+
+const lengths = fmap (s => s.length) (["Ada", "Alan"]);
+// → [Number]
+const doubled = fmap (n => n * 2) (new Box (21));
+// → Box Number
+const nope = fmap (n => n * 2) (42);
+// ✗ Type mismatch: Cannot unify 'Number' with 'f Number'
+```
+
+---
+
 ## Table of Contents
 
 - [Why HinMil?](#why-hinmil)
   - [A dialect of Hindley-Milner](#a-dialect-of-hindley-milner)
+- [Examples](#examples)
 - [Getting Started](#getting-started)
   - [Other editors](#other-editors)
 - [Type Annotations](#type-annotations)
