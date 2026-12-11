@@ -18,7 +18,7 @@
 //   const bools = strs.map(s => s.length > 0); // inferred: [Boolean]
 // ============================================================================
 
-import { Type, Scheme, tVar, tFun, tCon, tNumber, tString, tBool, tUndefined, tVoid, tTuple, tArray, tRecord, tUnion, tLabelVar, tAnyType, T_UNION, T_SPREAD_ARRAY, T_OBJECT } from '../hm/types';
+import { Type, Scheme, tVar, tFun, tCon, tNumber, tString, tBool, tUndefined, tVoid, tTuple, tArray, tRecord, tUnion, tLabelVar, tAnyType, tSpread, T_UNION, T_SPREAD_ARRAY, T_OBJECT } from '../hm/types';
 import {
   buildDomMethodTables, setDomSettingsState, isDomStrictNulls,
   domHasAnyFallback, type DomSettings,
@@ -194,11 +194,13 @@ const arrayMethods: Record<string, MethodEntry> = {
     signature: '((a, Number, [a]) -> b) -> ()',
     factory: (typeArgs) => tFun(arrayCallback(elemVar(typeArgs), tVar('b')), tVoid),
   },
+  // No element may match: `a | Undefined`, as `Map#get` (narrow with
+  // `=== undefined`, `?? fallback`, or an annotation on a const).
   find: {
-    signature: '((a, Number, [a]) -> t) -> a',
+    signature: '((a, Number, [a]) -> t) -> (a | Undefined)',
     factory: (typeArgs) => {
       const a = elemVar(typeArgs);
-      return tFun(arrayCallback(a, tVar('t')), a);
+      return tFun(arrayCallback(a, tVar('t')), opt(a));
     },
   },
   some: {
@@ -219,12 +221,13 @@ const arrayMethods: Record<string, MethodEntry> = {
   // `xs.concat (ys)` and `xs.concat (y)`: JavaScript appends a list's
   // elements or a single value (`[].concat (handler (response))` with a
   // handler that returns one action or a list).
+  // Any number of lists or values: `[now].concat (rest, padding)`.
   concat: {
-    signature: '[a] ~> ([b] | b) -> [a | b]',
+    signature: '[a] ~> (..., [b] | b) -> [a | b]',
     factory: (typeArgs) => {
       const a = elemVar(typeArgs);
       const b = tVar('b');
-      return tFun(tUnion([tArray(b), b]), tArray(tUnion([a, b])));
+      return tFun(tTuple([tSpread, tUnion([tArray(b), b])]), tArray(tUnion([a, b])));
     },
   },
   includes: {
@@ -318,11 +321,13 @@ const arrayMethods: Record<string, MethodEntry> = {
     signature: '((a, Number, [a]) -> t) -> Number',
     factory: (typeArgs) => tFun(arrayCallback(elemVar(typeArgs), tVar('t')), tNumber),
   },
+  // No element may match: `a | Undefined`, as `Map#get` (narrow with
+  // `=== undefined`, `?? fallback`, or an annotation on a const).
   findLast: {
-    signature: '((a, Number, [a]) -> t) -> a',
+    signature: '((a, Number, [a]) -> t) -> (a | Undefined)',
     factory: (typeArgs) => {
       const a = elemVar(typeArgs);
-      return tFun(arrayCallback(a, tVar('t')), a);
+      return tFun(arrayCallback(a, tVar('t')), opt(a));
     },
   },
   findLastIndex: {
@@ -1371,6 +1376,12 @@ const bufferMethods: Record<string, MethodEntry> = {
  */
 function typedArrayMethods(self: string, elem: Type, elemName: string): Record<string, MethodEntry> {
   const selfT = tCon(self, []);
+  const callback = (result: Type): Type =>
+    tFun({ ...tTuple([elem, tNumber, selfT]), optionalFrom: 1 } as Type, result);
+  const reducer = (): Type => {
+    const b = tVar('b');
+    return tFun(tTuple([tFun(tTuple([b, elem, tNumber, selfT]), b), opt(b)]), b);
+  };
   return {
     // Properties
     length: prop(tNumber, 'Number'),
@@ -1404,9 +1415,23 @@ function typedArrayMethods(self: string, elem: Type, elemName: string): Record<s
     includes: fn(elem, tBool, `${elemName} -> Boolean`),
     join: { signature: '(String | Undefined) -> String', factory: () => tFun(opt(tString), tString) },
     reverse: fn(tVoid, selfT, `() -> ${self}`),
-    map: { signature: `(${elemName} -> ${elemName}) -> ${self}`, factory: () => tFun(tFun(elem, elem), selfT) },
-    forEach: { signature: `(${elemName} -> b) -> Undefined`, factory: () => tFun(tFun(elem, tVar('b')), tUndefined) },
-    filter: { signature: `(${elemName} -> Boolean) -> ${self}`, factory: () => tFun(tFun(elem, tBool), selfT) },
+    // Callbacks get (element, index, view) like Array's; index and view are
+    // optional (see TCon.optionalFrom).
+    map: { signature: `((${elemName}, Number, ${self}) -> ${elemName}) -> ${self}`, factory: () => tFun(callback(elem), selfT) },
+    forEach: { signature: `((${elemName}, Number, ${self}) -> b) -> Undefined`, factory: () => tFun(callback(tVar('b')), tUndefined) },
+    // Predicates read the callback's result as truthy/falsy (like Array's).
+    filter: { signature: `((${elemName}, Number, ${self}) -> t) -> ${self}`, factory: () => tFun(callback(tVar('t')), selfT) },
+    some: { signature: `((${elemName}, Number, ${self}) -> t) -> Boolean`, factory: () => tFun(callback(tVar('t')), tBool) },
+    every: { signature: `((${elemName}, Number, ${self}) -> t) -> Boolean`, factory: () => tFun(callback(tVar('t')), tBool) },
+    find: { signature: `((${elemName}, Number, ${self}) -> t) -> (${elemName} | Undefined)`, factory: () => tFun(callback(tVar('t')), opt(elem)) },
+    findIndex: { signature: `((${elemName}, Number, ${self}) -> t) -> Number`, factory: () => tFun(callback(tVar('t')), tNumber) },
+    // The initial accumulator is optional, as for Array.prototype.reduce.
+    reduce: { signature: `((b, ${elemName}, Number, ${self}) -> b, b | Undefined) -> b`, factory: reducer },
+    reduceRight: { signature: `((b, ${elemName}, Number, ${self}) -> b, b | Undefined) -> b`, factory: reducer },
+    sort: {
+      signature: `(((${elemName}, ${elemName}) -> Number) | Undefined) -> ${self}`,
+      factory: () => tFun(opt(tFun(tTuple([elem, elem]), tNumber)), selfT),
+    },
     toString: toStringMethod(),
   };
 }
@@ -2270,6 +2295,16 @@ export function findMethodCandidates(
 const CONTAINER_IDENTITY_METHODS = new Set<string>([
   'Map.get',
   'Set.add',
+  // Methods only a number or only a string has: `amount.toFixed (2)` on an
+  // unannotated parameter makes it a Number, `s.toUpperCase ()` a String.
+  // (Applies only while the type is the sole owner: a data type with a
+  // method of the same name keeps the receiver free.)
+  'Number.toFixed', 'Number.toPrecision', 'Number.toExponential',
+  'String.toUpperCase', 'String.toLowerCase', 'String.trim', 'String.trimStart',
+  'String.trimEnd', 'String.padStart', 'String.padEnd', 'String.startsWith',
+  'String.endsWith', 'String.charAt', 'String.charCodeAt', 'String.codePointAt',
+  'String.replaceAll', 'String.localeCompare', 'String.normalize', 'String.repeat',
+  'String.substring',
 ]);
 
 /** True when `(typeName, methodName)` is a container-identity method that may

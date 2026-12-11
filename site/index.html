@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HinMil — Haskell-like types for JavaScript</title>
+  <meta name="description" content="Types for the JavaScript you already write. HinMil checks plain .js files while you type: one comment per function, inference does the rest. No build step.">
+  <meta property="og:title" content="HinMil — Haskell-like types for JavaScript">
+  <meta property="og:description" content="Type signatures in comments, checked while you type. Files stay plain .js. No build step, no migration.">
+  <meta property="og:image" content="https://tureluren.github.io/hinmil/images/icon.png">
+  <meta property="og:url" content="https://tureluren.github.io/hinmil/">
+  <link rel="icon" href="images/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="./"><img src="images/icon.svg" alt="" width="32" height="32"> HinMil</a>
+      <nav>
+        <a href="#examples">Examples</a>
+        <a href="#why">Why</a>
+        <a href="#start">Get started</a>
+        <a href="https://github.com/tureluren/hinmil#readme">Docs</a>
+        <a class="gh" href="https://github.com/tureluren/hinmil">GitHub ★</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="wrap hero-inner">
+        <div class="hero-text">
+          <p class="kicker">Haskell-like types for plain JavaScript</p>
+          <h1>Types for the JavaScript you already write</h1>
+          <p class="lead">HinMil checks plain <code>.js</code> files while you type. Write one comment above a function and inference does the rest. No build step, no migration, no new syntax.</p>
+          <div class="cta">
+            <a class="btn primary" href="https://marketplace.visualstudio.com/items?itemName=hinmil.hinmil">Install for VS Code</a>
+            <a class="btn" href="#examples">See examples</a>
+          </div>
+          <p class="small">Free and open source (MIT) · VS Code, Cursor, VSCodium, Windsurf, Neovim, Helix · CLI for CI</p>
+        </div>
+        <figure class="hero-demo"><pre class="code hero-code" data-prelude="functor" data-error-text="[&quot;4.99&quot;, 12.5]" data-error="Type mismatch: Cannot unify &#x27;Number | String&#x27; with &#x27;Number&#x27; (&#x27;String&#x27; does not fit)"><code>// withVat :: Number -&gt; Number -&gt; Number
+const withVat = rate =&gt; net =&gt; net * (1 + rate / 100);
+
+// euros :: Number -&gt; String
+const euros = amount =&gt; "€ " + amount.toFixed (2);
+
+// priceTags :: Functor f =&gt; f Number -&gt; f String
+const priceTags = prices =&gt;
+  prices.map (net =&gt; euros (withVat (21) (net)));
+
+const shelf = priceTags ([4.99, 12.5, 89]);
+const sale = priceTags (["4.99", 12.5]);</code></pre><figcaption class="hover-err"><span class="hover-code">HM1001</span>Type mismatch: Cannot unify &#x27;Number | String&#x27; with &#x27;Number&#x27; (&#x27;String&#x27; does not fit)</figcaption></figure>
+      </div>
+    </section>
+
+    <section class="points">
+      <div class="wrap grid3">
+        <div class="point">
+          <h3>It stays JavaScript</h3>
+          <p>Types live in comments. Nothing to compile, nothing to strip: the file you edit is the file that runs, in Node, the browser or your bundler.</p>
+        </div>
+        <div class="point">
+          <h3>Annotate a little, infer a lot</h3>
+          <p>One line per function is enough. Everything inside it, and much of the code around it, is inferred without a single extra annotation.</p>
+        </div>
+        <div class="point">
+          <h3>Adopt it one file at a time</h3>
+          <p>Unannotated code keeps working as before. Add signatures where they help most and let HinMil catch mistakes there first.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="demo">
+      <div class="wrap">
+        <div class="demo-stack">
+          <figure>
+            <h3>Functional: a lookup that can miss</h3>
+            <p><code>find</code> may return nothing, and HinMil knows it. Optional chaining fixes it, and the composed <code>grossPrice</code> gets its type without a single annotation.</p>
+            <img src="images/functional.gif" alt="Functional style: priceOf reads .price on the result of products.find, HinMil underlines it because find can return Undefined; after changing it to ?.price ?? 0 the hover on the unannotated grossPrice shows ([Product], String) -> Number." loading="lazy">
+          </figure>
+          <figure>
+            <h3>Object-oriented: a fluent shopping cart</h3>
+            <p>Classes, <code>this</code> and chained methods are checked too: one annotation per method, and a price typed as text is caught at the call.</p>
+            <img src="images/classes.gif" alt="Object-oriented style: a Cart class with add and total methods; new Cart ().add (&quot;Coffee&quot;, 3.5).add (&quot;Bagel&quot;, &quot;2.80&quot;) is underlined because the price is a String; after the fix cart is a Cart and due is a Number." loading="lazy">
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="examples" class="alt">
+      <div class="wrap">
+        <h2>From everyday objects to functors</h2>
+        <p>Start with the JavaScript you write today. When you reach for currying, pipelines or algebraic data types, HinMil comes along. Every inferred type (<span class="inline-hint">→</span>) and error (<span class="inline-err">✗</span>) below is what HinMil reports.</p>
+        <div class="ex-tabs" role="tablist"><button type="button" role="tab" data-ex="ex-objects" aria-selected="true">Objects</button><button type="button" role="tab" data-ex="ex-nulls" aria-selected="false">Null checks</button><button type="button" role="tab" data-ex="ex-async" aria-selected="false">Async</button><button type="button" role="tab" data-ex="ex-react" aria-selected="false">React</button><button type="button" role="tab" data-ex="ex-infer" aria-selected="false">Inference</button><button type="button" role="tab" data-ex="ex-curried" aria-selected="false">Currying</button><button type="button" role="tab" data-ex="ex-pipe" aria-selected="false">pipe</button><button type="button" role="tab" data-ex="ex-maybe" aria-selected="false">Maybe</button><button type="button" role="tab" data-ex="ex-either" aria-selected="false">Either</button><button type="button" role="tab" data-ex="ex-functor" aria-selected="false">Functor</button></div>
+        <div class="ex-box">
+          <div class="ex-panel" id="ex-objects">
+            <h3 class="ex-title">Objects</h3>
+            <p>Describe the shape of your data once. Typos and missing fields are caught; extra fields are fine where you say so.</p>
+<pre class="code"><code>// Customer :: { name :: String, email :: String, vatNumber :: String | Null }
+
+// mailLine :: Customer -&gt; String
+const mailLine = c =&gt; c.name + " &lt;" + c.emial + "&gt;";
+// ✗ Property 'emial' does not exist on type 'Customer'
+
+// sendInvoice :: { email :: String, ...rest } -&gt; String
+const sendInvoice = to =&gt; "Invoice sent to " + to.email;
+
+const sent = sendInvoice ({ email: "info@acme.test", name: "Acme" });
+// → String
+const lost = sendInvoice ({ name: "Acme" });
+// ✗ Missing required field 'email' on argument</code></pre>
+          </div>
+          <div class="ex-panel" id="ex-nulls" hidden>
+            <h3 class="ex-title">Null checks</h3>
+            <p>A value that can be null or missing has to be checked before use. After the check, HinMil knows it is safe.</p>
+<pre class="code"><code>// Customer :: { name :: String, phone :: String | Null }
+
+// callLink :: Customer -&gt; String
+const callLink = c =&gt; "tel:" + c.phone.replace (" ", "");
+// ✗ Property 'replace' does not exist on type 'Null' in union 'Null | String'
+
+// safeCallLink :: Customer -&gt; String
+const safeCallLink = c =&gt;
+  c.phone === null ? "" : "tel:" + c.phone.replace (" ", "");
+
+// phoneOf :: ([Customer], String) -&gt; String | Null
+const phoneOf = (customers, name) =&gt; customers.find (c =&gt; c.name === name).phone;
+// ✗ Property 'phone' does not exist on type 'Undefined'</code></pre>
+          </div>
+          <div class="ex-panel" id="ex-async" hidden>
+            <h3 class="ex-title">Async</h3>
+            <p>Promises and async/await are typed end to end: returned promises, await and Promise.all.</p>
+<pre class="code"><code>// User :: { id :: Number, name :: String, email :: String }
+
+// fetchUser :: Number -&gt; Promise Error User
+const fetchUser = async id =&gt; {
+  const res = await fetch ("/api/users/" + id);
+  return res.json ();
+};
+
+// namesOf :: [Number] -&gt; Promise Error [String]
+const namesOf = async ids =&gt; {
+  const users = await Promise.all (ids.map (fetchUser));
+  return users.map (u =&gt; u.name);
+};
+
+// greeting :: Number -&gt; Promise Error String
+const greeting = async id =&gt; {
+  const user = await fetchUser (id);
+  return "Hello " + user.nmae;
+  // ✗ Property 'nmae' does not exist on type 'User'
+};</code></pre>
+          </div>
+          <div class="ex-panel" id="ex-react" hidden>
+            <h3 class="ex-title">React</h3>
+            <p>Components are functions too: props are checked in every JSX element, string unions included.</p>
+<pre class="code"><code>// Badge :: { label :: String, tone :: 'info' | 'warning' | 'danger' } -&gt; ReactElement
+const Badge = ({ label, tone }) =&gt; &lt;span className={"badge " + tone}&gt;{label}&lt;/span&gt;;
+
+const overdue = &lt;Badge label="Overdue" tone="danger" /&gt;;
+
+const typo = &lt;Badge label="Overdue" tone="dangr" /&gt;;
+// ✗ Type mismatch: … 'dangr'
+const empty = &lt;Badge tone="info" /&gt;;
+// ✗ Missing required field 'label' on argument</code></pre>
+          </div>
+          <div class="ex-panel" id="ex-infer" hidden>
+            <h3 class="ex-title">Inference</h3>
+            <p>No annotations at all: HinMil works out the most general type of every function by itself.</p>
+<pre class="code"><code>const compose = (f, g) =&gt; x =&gt; f (g (x));
+// → (a -&gt; b, c -&gt; a) -&gt; c -&gt; b
+
+const flip = f =&gt; b =&gt; a =&gt; f (a) (b);
+// → (a -&gt; b -&gt; c) -&gt; b -&gt; a -&gt; c
+
+const always = a =&gt; _ =&gt; a;
+// → a -&gt; b -&gt; a</code></pre>
+          </div>
+          <div class="ex-panel" id="ex-curried" hidden>
+            <h3 class="ex-title">Currying</h3>
+            <p>Curried signatures are the natural form. Partial application keeps the types precise.</p>
+<pre class="code"><code>// add :: Number -&gt; Number -&gt; Number
+const add = a =&gt; b =&gt; a + b;
+
+// map :: (a -&gt; b) -&gt; [a] -&gt; [b]
+const map = f =&gt; xs =&gt; xs.map (x =&gt; f (x));
+
+const incrementAll = map (add (1));
+// → [Number] -&gt; [Number]
+
+const ok = incrementAll ([1, 2, 3]);
+// → [Number]
+const bad = incrementAll (["1", "2"]);
+// ✗ Type mismatch: Cannot unify 'String' with 'Number'</code></pre>
+          </div>
+          <div class="ex-panel" id="ex-pipe" hidden>
+            <h3 class="ex-title">pipe</h3>
+            <p>Every link of a pipeline is checked: the output of one step must fit the input of the next.</p>
+<pre class="code"><code>// pipe :: ((a -&gt; b), (b -&gt; c), ..., (y -&gt; z)) -&gt; a -&gt; z
+const pipe = (...fns) =&gt; fns.reduce ((acc, fn) =&gt; x =&gt; fn (acc (x)));
+
+// Order :: { total :: Number, paid :: Boolean }
+
+// unpaid :: [Order] -&gt; [Order]
+const unpaid = orders =&gt; orders.filter (o =&gt; !o.paid);
+
+// totals :: [Order] -&gt; [Number]
+const totals = orders =&gt; orders.map (o =&gt; o.total);
+
+// sum :: [Number] -&gt; Number
+const sum = xs =&gt; xs.reduce ((a, b) =&gt; a + b, 0);
+
+const outstanding = pipe (unpaid, totals, sum);
+// → [Order] -&gt; Number
+const broken = pipe (unpaid, sum);
+// ✗ Type mismatch: Cannot unify 'Number' with 'Order'</code></pre>
+          </div>
+          <div class="ex-panel" id="ex-maybe" hidden>
+            <h3 class="ex-title">Maybe</h3>
+            <p>Sum types in one line. Constructors are plain functions, and checking the tag narrows the type.</p>
+<pre class="code"><code>// Maybe :: Just a | Nothing
+
+// Just :: a -&gt; Maybe a
+const Just = value =&gt; ({ tag: "Just", value });
+
+// Nothing :: Maybe a
+const Nothing = { tag: "Nothing" };
+
+// head :: [a] -&gt; Maybe a
+const head = xs =&gt; xs.length &gt; 0 ? Just (xs[0]) : Nothing;
+
+// withDefault :: (a, Maybe a) -&gt; a
+const withDefault = (fallback, m) =&gt; m.tag === "Just" ? m.value : fallback;
+
+const first = withDefault (0, head ([3, 1, 2]));
+// → Number
+const wrong = withDefault ("none", head ([3, 1, 2]));
+// ✗ Type mismatch: Cannot unify 'Number' with 'String'</code></pre>
+          </div>
+          <div class="ex-panel" id="ex-either" hidden>
+            <h3 class="ex-title">Either</h3>
+            <p>Errors as values: chain runs steps that can fail, and the error types have to line up.</p>
+<pre class="code"><code>// Either :: Left e | Right a
+
+// Left :: e -&gt; Either e a
+const Left = error =&gt; ({ tag: "Left", error });
+
+// Right :: a -&gt; Either e a
+const Right = value =&gt; ({ tag: "Right", value });
+
+// parseAge :: String -&gt; Either String Number
+const parseAge = s =&gt;
+  Number.isNaN (Number (s)) ? Left ("not a number: " + s) : Right (Number (s));
+
+// chain :: (a -&gt; Either e b) -&gt; Either e a -&gt; Either e b
+const chain = f =&gt; m =&gt; m.tag === "Right" ? f (m.value) : m;
+
+// adult :: Number -&gt; Either String Number
+const adult = n =&gt; n &gt;= 18 ? Right (n) : Left ("too young");
+
+const checked = chain (adult) (parseAge ("42"));
+// → Either String Number
+const mixed = chain (parseAge) (parseAge ("42"));
+// ✗ Type mismatch: Cannot unify 'Number' with 'String'</code></pre>
+          </div>
+          <div class="ex-panel" id="ex-functor" hidden>
+            <h3 class="ex-title">Functor</h3>
+            <p>Higher-kinded types: one fmap for arrays and for your own Box. Functor is declared once for your project (a single line in its types file).</p>
+<pre class="code" data-prelude="functor"><code>// fmap :: Functor f =&gt; (a -&gt; b) -&gt; f a -&gt; f b
+const fmap = fn =&gt; functor =&gt; functor.map (fn);
+
+class Box {
+  // Box :: a -&gt; Box a
+  constructor (value) { this.value = value; }
+
+  // Box#map :: Box a ~&gt; (a -&gt; b) -&gt; Box b
+  map (fn) { return new Box (fn (this.value)); }
+}
+
+const lengths = fmap (s =&gt; s.length) (["Ada", "Alan"]);
+// → [Number]
+const doubled = fmap (n =&gt; n * 2) (new Box (21));
+// → Box Number
+const nope = fmap (n =&gt; n * 2) (42);
+// ✗ Type mismatch: Cannot unify 'Number' with 'f Number'</code></pre>
+          </div>
+        </div>
+        <p class="legend"><span class="t-name">name</span> <span class="t-op">::</span> <span class="t-con">Type</span> <span class="t-var">a</span> <span class="t-field">field</span> <span class="t-hint"><span class="t-op">→</span> inferred</span> <span class="t-err">✗ error</span></p>
+      </div>
+    </section>
+
+    <section id="why">
+      <div class="wrap">
+        <h2>Why Haskell-style types, in JavaScript, today?</h2>
+        <p>Modern JavaScript is already largely functional: arrow functions, <code>map</code> / <code>filter</code> / <code>reduce</code>, immutable updates, promises, components that are functions, queries that are values. Hindley-Milner types were made for exactly that kind of code. HinMil brings them to plain <code>.js</code>.</p>
+        <div class="grid3 why-cards">
+          <div class="point">
+            <h3>The signature is the documentation</h3>
+            <p><code>withVat :: Number -> Number -> Number</code> reads like a sentence and says what the function takes and gives back. One line, checked on every keystroke, so it never goes stale.</p>
+          </div>
+          <div class="point">
+            <h3>Inference does the rest</h3>
+            <p>Hindley-Milner finds the most general type of every expression by itself. You annotate the boundaries, a function or a module, and the code in between needs nothing.</p>
+          </div>
+          <div class="point">
+            <h3>Generic without ceremony</h3>
+            <p><code>Functor f => f Number -> f String</code> is one function for lists, optional values and results alike. Higher-kinded types like this are what TypeScript cannot express directly.</p>
+          </div>
+          <div class="point">
+            <h3>No surprises from null</h3>
+            <p>A lookup that can miss says so in its type (<code>a | Undefined</code>), and a check narrows it. The bug of reading a field on nothing shows up while you type, not in production.</p>
+          </div>
+          <div class="point">
+            <h3>Easy to review</h3>
+            <p>A one-line contract above every function makes code quick to check, whether you, a colleague or an assistant wrote it. The checker confirms the body keeps that promise.</p>
+          </div>
+          <div class="point">
+            <h3>Nothing to migrate</h3>
+            <p>Types live in comments, so the file that runs is the file you wrote. Start with one signature in one file; untyped code keeps working next to it.</p>
+          </div>
+        </div>
+        <h3 class="compare-title">How it compares</h3>
+        <p>TypeScript asks you to change your files and your build. JSDoc keeps your files but spends five lines on what a signature says in one. HinMil keeps your files and uses the one-line notation.</p>
+        <div class="table-scroll">
+        <table>
+          <thead><tr><th></th><th>HinMil</th><th>TypeScript</th><th>JSDoc + <code>checkJs</code></th></tr></thead>
+          <tbody>
+            <tr><td>Files stay plain <code>.js</code>, no build step</td><td>yes</td><td>no</td><td>yes</td></tr>
+            <tr><td>How you write a type</td><td>one line above the declaration</td><td>inline annotations</td><td><code>@param</code> / <code>@returns</code> tags</td></tr>
+            <tr><td>Inference without annotations</td><td>full Hindley-Milner</td><td>local; unannotated parameters are <code>any</code></td><td>as TypeScript</td></tr>
+            <tr><td>Curried functions</td><td>the natural form</td><td>verbose with generics</td><td>verbose</td></tr>
+            <tr><td>Higher-kinded types &amp; type classes</td><td>yes</td><td>only through encodings</td><td>no</td></tr>
+            <tr><td>Types for npm packages</td><td>React, Node built-ins, packages with HM annotations</td><td>nearly everything</td><td>as TypeScript</td></tr>
+            <tr><td>Maturity</td><td>new (0.x)</td><td>very mature</td><td>very mature</td></tr>
+          </tbody>
+        </table>
+        </div>
+        <p class="note"><strong>Choose HinMil</strong> when you want checked types without leaving plain JavaScript, and especially when you like a functional style. Choose TypeScript when you need types for every dependency. <a href="https://github.com/tureluren/hinmil#why-hinmil">Full comparison and honest limitations →</a></p>
+      </div>
+    </section>
+
+    <section id="start" class="alt">
+      <div class="wrap">
+        <h2>Get started in one minute</h2>
+        <ol class="steps">
+          <li><strong>Install the extension</strong> from the <a href="https://marketplace.visualstudio.com/items?itemName=hinmil.hinmil">VS Code Marketplace</a> or <a href="https://open-vsx.org/extension/hinmil/hinmil">Open VSX</a> (Cursor, VSCodium, Windsurf).</li>
+          <li><strong>Open any <code>.js</code> file</strong> and add a signature in a comment:</li>
+        </ol>
+<pre class="code"><code>// lineTotal :: (Number, Number) -&gt; Number
+const lineTotal = (quantity, unitPrice) =&gt; quantity * unitPrice;</code></pre>
+        <p>That is the whole setup. Want to see it first? Clone <a href="https://github.com/tureluren/hinmil-example">hinmil-example</a>: a few small files, each with one deliberate mistake.</p>
+        <div class="cols">
+          <div>
+            <h3>In CI</h3>
+<pre class="code plain"><code>npm install --save-dev hinmil
+npx hinmil .</code></pre>
+          </div>
+          <div>
+            <h3>Other editors (LSP)</h3>
+<pre class="code plain"><code>vim.lsp.config ('hinmil', {
+  cmd = { 'npx', 'hinmil-lsp', '--stdio' },
+  filetypes = { 'javascript', 'javascriptreact' },
+})
+vim.lsp.enable ('hinmil')</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="wrap">
+        <h2>Everything an editor should do</h2>
+        <p>Hover types, diagnostics as you type, completion, signature help, quick fixes, go to definition, find references, rename, outline, and highlighting for the signatures themselves.</p>
+        <img class="shot" src="images/highlighting.gif" alt="Syntax highlighting of HinMil signatures inside comments." loading="lazy">
+      </div>
+    </section>
+
+    <section class="closing alt">
+      <div class="wrap">
+        <h2>Try it on your own code</h2>
+        <p>Install it, open a file, add one signature. HinMil is new and open source: feedback, issues and stars are very welcome.</p>
+        <div class="cta center">
+          <a class="btn primary" href="https://marketplace.visualstudio.com/items?itemName=hinmil.hinmil">Install for VS Code</a>
+          <a class="btn" href="https://github.com/tureluren/hinmil">Star on GitHub</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>HinMil · MIT License</span>
+      <span><a href="https://github.com/tureluren/hinmil">GitHub</a> · <a href="https://www.npmjs.com/package/hinmil">npm</a> · <a href="https://github.com/tureluren/hinmil/blob/main/TYPE-SYSTEM.md">Type system</a> · <a href="https://github.com/tureluren/hinmil/blob/main/CHANGELOG.md">Changelog</a> · <a href="https://github.com/tureluren/hinmil/issues">Issues</a></span>
+    </div>
+  </footer>
+  <script src="hl.js"></script>
+</body>
+</html>

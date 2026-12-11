@@ -245,6 +245,20 @@ export class InferenceEngine implements DiagnosticSink, TypeResolutionContext, N
    *  pushes each yielded value type onto the top frame so the function's
    *  caller-visible return type can be modelled as `Generator <yield>`. */
   generatorYieldStack: Type[][] = [];
+  /** @internal One entry per function body being inferred: `true` for an
+   *  `async` function.  A `return p` in an async function resolves the
+   *  promise (`return fetchJson (url)` gives the caller `Promise e a`, not
+   *  `Promise e (Promise e a)`), so its value counts as the awaited type. */
+  asyncBodyStack: boolean[] = [];
+  /** Set when an optional link (`a?.b`) in the current chain skipped `Null` / `Undefined`. */
+  optionalChainSkipped = false;
+  /** @internal One entry per function body being inferred: `true` when the
+   *  function is checked against its OWN annotation (or is the curried body
+   *  `b => …` of one), not a callback typed by its context. */
+  ownAnnotationStack: boolean[] = [];
+  /** @internal The curried body (`b => …`) of a function checked against its
+   *  own annotation: it belongs to that annotation too. */
+  ownAnnotationChainNext: unknown = null;
   /** @internal Names of bindings that are generator functions (`function* f`,
    *  `const f = function* () {}`).  A call to one of these names yields a
    *  `Generator <element>` value rather than the function's element type. */
@@ -509,6 +523,10 @@ export class InferenceEngine implements DiagnosticSink, TypeResolutionContext, N
     this.frozenParamType = new Map();
     this.suppressAutoUnion = false;
     this.generatorYieldStack = [];
+    this.asyncBodyStack = [];
+    this.optionalChainSkipped = false;
+    this.ownAnnotationStack = [];
+    this.ownAnnotationChainNext = null;
     this.generatorFunctionNames = new Set();
     this.suppressInfiniteType = false;
     this.suppressPoisonDepth = 0;

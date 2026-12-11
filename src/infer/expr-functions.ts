@@ -76,6 +76,7 @@ import {
 } from './annotations';
 
 import type { InferenceEngine } from './index';
+import { valueOutsideType } from './unifyDiag';
 import { inferExpression, inferExpressionWithExpected } from './expressions';
 
 /**
@@ -557,9 +558,18 @@ function inferFunctionExpressionScoped(engine: InferenceEngine, node: estree.Fun
   }
 
   let returnType: Type;
+  engine.asyncBodyStack.push(!!node.async);
+  const ownAnnotation = hasOwnAnnotation || engine.ownAnnotationChainNext === node;
+  engine.ownAnnotationStack.push(ownAnnotation);
+  engine.ownAnnotationChainNext = ownAnnotation && node.body.type === 'ArrowFunctionExpression' ? node.body : null;
+  try {
   if (node.body.type === 'BlockStatement') {
     // Block body: look for return statements
     returnType = inferBlockReturnType(engine, node.body, fnEnv, expectedBodyType);
+  } else if (node.async && mayHoldPromise(node.body as AstNode)) {
+    // `async id => fetchJson (url)`: the promise is resolved, the caller
+    // gets its value (see `inferReturnedValue`).
+    returnType = inferReturnedValue(engine, node.body as AstNode, fnEnv, expectedBodyType);
   } else {
     // Expression body (arrow function)
     returnType = inferExpressionWithExpected(engine, node.body as AstNode, fnEnv, expectedBodyType);
@@ -568,6 +578,10 @@ function inferFunctionExpressionScoped(engine: InferenceEngine, node: estree.Fun
     if (expectedBodyType) {
       checkUnionVsExpected(engine, returnType, expectedBodyType, node.body as AstNode);
     }
+  }
+  } finally {
+    engine.asyncBodyStack.pop();
+    engine.ownAnnotationStack.pop();
   }
   if (discardsResult) returnType = tVoid;
 
@@ -927,7 +941,10 @@ export function checkUnionVsExpected(engine: InferenceEngine, returnType: Type, 
     const expectedFull = ann?.scheme ? instantiate(ann.scheme) : resolvedExpected;
     const inferredFull = expectedFull.tag === 'TFun' ? tFun(expectedFull.param, resolvedReturn) : resolvedReturn;
     if (containsErrorType(inferredFull) || containsErrorType(expectedFull)) return;
-    engine.addDiag(annotationMismatchMessage(name, inferredFull, expectedFull), narrowToIdentifier(anchor));
+    const at = narrowToIdentifier(anchor);
+    // The binding may already have its mismatch from another check.
+    if (engine.diagnostics.some(d => d.start === at.start && d.end === at.end)) return;
+    engine.addDiag(annotationMismatchMessage(name, inferredFull, expectedFull), at);
     return;
   }
   if (
@@ -990,6 +1007,31 @@ export function checkUnionVsExpected(engine: InferenceEngine, returnType: Type, 
         }
       }
     }
+    return;
+  }
+  // A union deeper in the result (`[String | Null]` or a field
+  // `String | Null` where the annotation says `String`): the symmetric
+  // unifier accepts it; the direction check of an argument does not.
+  // Only for a function checked against its own annotation: a callback's
+  // expected type comes from its context, and the message names the
+  // annotated function.
+  const own = engine.ownAnnotationStack;
+  if (own.length > 0 && own[own.length - 1]
+      && !isUnion(resolvedReturn) && resolvedExpected.tag !== 'TVar'
+      && valueOutsideType(engine, resolvedReturn, resolvedExpected)) {
+    const anchor = engine.annotationMethodNode ?? reportNode;
+    const name = bindingNameFromNode(anchor);
+    const ann = name ? engine.lookupAnnotation(name, anchor.start ?? 0) : undefined;
+    const expectedFull = ann?.scheme ? instantiate(ann.scheme) : resolvedExpected;
+    // Show the whole signature with only its final result replaced
+    // (`Number -> [Match] -> [Due]` becomes `Number -> [Match] -> [{ … }]`).
+    const withResult = (t: Type): Type => t.tag === 'TFun' ? tFun(t.param, withResult(t.result)) : resolvedReturn;
+    const inferredFull = withResult(expectedFull);
+    if (containsErrorType(inferredFull) || containsErrorType(expectedFull)) return;
+    const at = narrowToIdentifier(anchor);
+    // The binding may already have its mismatch from another check.
+    if (engine.diagnostics.some(d => d.start === at.start && d.end === at.end)) return;
+    engine.addDiag(annotationMismatchMessage(name, inferredFull, expectedFull), at);
   }
 }
 
@@ -1026,6 +1068,44 @@ function assignedValueIn(branch: AstNode, name: string): AstNode | null {
   return null;
 }
 
+/** True inside the body of an `async` function (not a nested plain one). */
+export function inAsyncBody(engine: InferenceEngine): boolean {
+  const stack = engine.asyncBodyStack;
+  return stack.length > 0 && stack[stack.length - 1];
+}
+
+/** The value a promise resolves to: `Promise e a` gives `a`; anything else
+ *  is returned as is (JavaScript's `await` on a plain value). */
+export function awaitedType(engine: InferenceEngine, t: Type): Type {
+  const r = engine.subst.apply(t);
+  if (r.tag === 'TCon' && r.name === 'Promise' && r.args.length === 2) return awaitedType(engine, r.args[1]);
+  return r;
+}
+
+/** An expression that can evaluate to a promise.  Literals, objects,
+ *  arrays and functions cannot; they keep the expected-type path, which
+ *  types their contents (fields, callback parameters) against it. */
+function mayHoldPromise(node: AstNode): boolean {
+  switch (node.type) {
+    case 'Literal': case 'TemplateLiteral': case 'ObjectExpression': case 'ArrayExpression':
+    case 'ArrowFunctionExpression': case 'FunctionExpression': case 'ClassExpression':
+    case 'JSXElement': case 'JSXFragment': case 'AwaitExpression': case 'BinaryExpression':
+    case 'UnaryExpression': case 'UpdateExpression':
+      return false;
+    default:
+      return true;
+  }
+}
+
+/** The value of `return x` in an async function: `x` without the expected
+ *  type (it may be a promise), awaited, and then checked against the
+ *  expected value type. */
+function inferReturnedValue(engine: InferenceEngine, node: AstNode, env: TypeEnv, expected: Type | undefined): Type {
+  const value = awaitedType(engine, inferExpression(engine, node, env));
+  if (expected) engine.unifyWithDiagnostic(value, engine.subst.apply(expected), node);
+  return engine.subst.apply(value);
+}
+
 export function inferBlockReturnType(engine: InferenceEngine, block: estree.BlockStatement, env: TypeEnv, expectedReturnType?: Type): Type {
   let currentEnv = hoistFunctionDeclarations(engine, block.body as AstNode[], env);
   let returnType: Type | null = null;
@@ -1033,7 +1113,9 @@ export function inferBlockReturnType(engine: InferenceEngine, block: estree.Bloc
   for (const stmt of block.body) {
     if (stmt.type === 'ReturnStatement') {
       if (stmt.argument) {
-        returnType = inferExpressionWithExpected(engine, stmt.argument, currentEnv, expectedReturnType);
+        returnType = inAsyncBody(engine) && mayHoldPromise(stmt.argument as AstNode)
+          ? inferReturnedValue(engine, stmt.argument as AstNode, currentEnv, expectedReturnType)
+          : inferExpressionWithExpected(engine, stmt.argument, currentEnv, expectedReturnType);
         // Record it, like a nested return (statements.ts): the return
         // collection below must not guess it from source offsets, where
         // `a === 3` ends with its operand `3` and would read as Number.

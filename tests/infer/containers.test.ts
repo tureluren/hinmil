@@ -93,17 +93,17 @@ const sum = nums.reduce((acc, n) => acc + n, 0);
 });
 
 // =========================================================================
-// .find — returns element type
+// .find — returns the element type, or Undefined when nothing matches
 // =========================================================================
 
 describe('Array.find type tracking', () => {
-  test('.find returns element type', () => {
+  test('.find returns element type | Undefined', () => {
     const r = engine.infer(`
 const nums = [1, 2, 3];
 const found = nums.find((n) => n > 1);
     `);
     expect(r.diagnostics).toHaveLength(0);
-    expect(typeToString(r.type)).toBe('Number');
+    expect(typeToString(r.type)).toBe('Number | Undefined');
   });
 });
 

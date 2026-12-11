@@ -6,7 +6,10 @@
 // ==========================================================================
 
 HttpServer :: HttpServer
-HttpServer#listen :: HttpServer ~> (Number, Any) -> HttpServer
+// `listen (port, cb)` or `listen ({ port, host }, cb)`: the first argument is
+// a port or an options object.
+HttpServer#listen :: HttpServer ~> (a, Any) -> HttpServer
+HttpServer#on :: HttpServer ~> (String, Any) -> HttpServer
 HttpServer#close :: HttpServer ~> Any -> HttpServer
 HttpServer#address :: HttpServer ~> () -> { address :: String, family :: String, port :: Number }
 

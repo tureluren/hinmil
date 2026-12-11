@@ -34,6 +34,8 @@ import {
   T_TUPLE,
   T_SPREAD_ARRAY,
   isSpread,
+  tUnion,
+  tUndefined,
 } from '../hm/types';
 import { TypeEnv, instantiate, generalize } from '../hm/env';
 import { computeRestType} from './helpers';
@@ -448,11 +450,21 @@ export function inferDestructuringPattern(
         p => p.type === 'Property' && p.value?.type === 'AssignmentPattern',
       );
       const openForDefaults = hasDefault && !sharedRow;
+      // A field with a default may be left out by the caller: on the
+      // caller's side it is `T | Undefined`, like an optional field, while
+      // the local binding keeps `T`.
+      const callerFields: Record<string, Type> = { ...fieldTypes };
+      for (const p of (pattern.properties ?? [])) {
+        if (p.type === 'Property' && p.key?.type === 'Identifier' && p.value?.type === 'AssignmentPattern') {
+          const k = p.key.name as string;
+          callerFields[k] = tUnion([engine.subst.apply(fieldTypes[k]), tUndefined]);
+        }
+      }
       const paramShape = sharedRow
-        ? tOpenRecord(fieldTypes, sharedRow)
+        ? tOpenRecord(callerFields, sharedRow)
         : openForDefaults
-          ? tOpenRecord(fieldTypes, tVar() as TVar)
-          : tRecord(fieldTypes);
+          ? tOpenRecord(callerFields, tVar() as TVar)
+          : tRecord(callerFields);
       engine.unifyWithDiagnostic(sourceType, paramShape, pattern);
     }
   } else if (pattern.type === 'ArrayPattern') {

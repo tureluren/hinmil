@@ -206,6 +206,8 @@ export class Substitution {
         // literal, the entry migrates to the string-keyed `fields` map.
         // Entries whose label is still a variable stay in `labelFields`.
         let labelFields: Array<{ label: import('./types').TLabel; type: Type }> | undefined;
+        // Keys that came from a resolved label (see `TRecord.labelKeys`).
+        let labelKeys: string[] | undefined = t.labelKeys;
         if (t.labelFields && t.labelFields.length > 0) {
           // Track which string keys were materialised *by this label pass* so
           // that a later label resolving to the same key deep-merges with the
@@ -230,6 +232,7 @@ export class Substitution {
               labelFields.push({ label: lbl, type: ty });
             }
           }
+          if (fromLabel.size > 0) labelKeys = [...(labelKeys ?? []), ...fromLabel];
         }
 
         if (!t.rest) {
@@ -251,6 +254,7 @@ export class Substitution {
           if (t.fieldDisplays) out.fieldDisplays = t.fieldDisplays;
           if (t.hiddenFields) out.hiddenFields = t.hiddenFields;
           if (labelFields) out.labelFields = labelFields;
+          if (labelKeys) out.labelKeys = labelKeys;
           return out;
         }
         // Open record: substitute the row variable.  The row may resolve
@@ -275,6 +279,7 @@ export class Substitution {
           if (t.hiddenFields) out.hiddenFields = t.hiddenFields;
           if (t.mergeRow) out.mergeRow = t.mergeRow;
           if (labelFields) out.labelFields = labelFields;
+          if (labelKeys) out.labelKeys = labelKeys;
           return out;
         }
         if (restApplied.tag === 'TRecord') {
@@ -317,6 +322,7 @@ export class Substitution {
             ]);
           }
           if (mergedLabels.length > 0) out.labelFields = mergedLabels;
+          if (labelKeys || restApplied.labelKeys) out.labelKeys = [...(restApplied.labelKeys ?? []), ...(labelKeys ?? [])];
           return out;
         }
         // TCon (e.g. Object) or TFun in row position: just close the row.
@@ -328,6 +334,7 @@ export class Substitution {
         if (t.fieldDisplays) closed.fieldDisplays = t.fieldDisplays;
         if (t.hiddenFields) closed.hiddenFields = t.hiddenFields;
         if (labelFields) closed.labelFields = labelFields;
+        if (labelKeys) closed.labelKeys = labelKeys;
         return closed;
         } finally {
           this.recordsInProgress.delete(t);

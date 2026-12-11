@@ -3,6 +3,59 @@
 All notable changes to HinMil are listed here. The project follows
 [semantic versioning](https://semver.org/).
 
+## 0.4.0 — 2026-12-11
+
+### Fixed
+
+- Typed arrays (`Float64Array`, `Uint8Array`, …) now have `reduce`,
+  `reduceRight`, `some`, `every`, `find`, `findIndex` and `sort`, and the
+  callbacks of `map`, `forEach` and `filter` also get the index and the
+  array, as on `Array`. `xs.reduce ((a, x) => a + x, 0)` on a
+  `Float64Array` reported "Property 'reduce' does not exist".
+- The fields an open record lists are now required at a call:
+  `sendInvoice ({ name: "Acme" })` with
+  `sendInvoice :: { email :: String, ...rest } -> String` reports
+  "Missing required field 'email'". Only closed records were checked.
+  Fields that come from a label (`prop :: k -> { [k] :: a, ...r } -> Maybe a`)
+  stay optional, and a destructured parameter with a default
+  (`({ size = 20 }) => …`) is now `Number | Undefined` for the caller.
+- `return somePromise` in an `async` function no longer reports a mismatch:
+  the promise is resolved, as in JavaScript (`return res.json ()` in a
+  function annotated `-> Promise Error User`).
+- A union nested in a list, a promise or a record field now keeps its
+  direction: `[String | Null]` no longer passes for `[String]`, and
+  `{ email :: String | Null }` not for `{ email :: String }`. This is checked
+  for arguments, annotated constants and the result of a function checked
+  against its own annotation (`names => names` annotated
+  `[String | Null] -> [String]` passed). The other direction stays accepted.
+- A function passed by name now has to take what the callee passes it:
+  `shelf.map (withVat (21))` with `shelf :: [Number | String]` and
+  `withVat :: Number -> Number -> Number` reports that `String` does not fit
+  `Number`. Inline arrow functions take the slot's types, as before.
+- Optional chaining narrows: `products.find (…)?.price ?? 0` no longer
+  reports a field read on `Undefined`. `a?.b` reads `b` on the part of `a`
+  that is there, and the whole chain may be `Undefined` (it short-circuits),
+  so `?.price` alone is `Number | Undefined`.
+- A mismatch on a curried function now shows the whole signature with only
+  the result replaced (`Number -> [Order] -> [Null | String]`), not the
+  first parameter followed by the full result.
+
+### Changed
+
+- `Array#concat` takes any number of arguments, lists or single values:
+  `[1].concat (2, [3], 4)` is `[Number]`.
+
+- `Array#find` and `findLast` return `a | Undefined`, like `Map#get`: no
+  element may match. Narrow with `=== undefined`, `?? fallback` or a guard,
+  or state it with an annotation on a `const`. `filter` with a presence
+  check (`x => x != null`, `x !== undefined`, `Boolean`, `x => !!x`) removes
+  `Null` / `Undefined` from the element type.
+- A method only one built-in type has now types an unannotated parameter:
+  `amount => amount.toFixed (2)` takes a `Number`, `s => s.trim ()` a
+  `String` (`toFixed`, `toPrecision`, `toExponential`, and string-only
+  methods such as `toUpperCase`, `trim`, `padStart`, `startsWith`,
+  `replaceAll`). Shared names (`slice`, `includes`) stay polymorphic.
+
 ## 0.3.0 — 2026-11-28
 
 ### Added

@@ -345,6 +345,6 @@ const getTwo = (k, i, obj) => ({
   [i]: obj[i]
 })
 
-const res = getTwo("name", "age", {})
+const res = getTwo("name", "age", { name: "Ada", age: 36, born: 1815 })
 
 // OPMERKING, wat met pluckDeep, of omitDeep ??

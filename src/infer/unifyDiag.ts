@@ -26,6 +26,7 @@ import {
   flattenCurriedType,
   T_ERROR,
   T_UNION,
+  T_TUPLE,
   tUndefined,
   isAnyType,
   isErrorType,
@@ -198,7 +199,15 @@ export function unifyArgWithDiagnostic(engine: InferenceEngine, argType: Type, p
   if (engine.diagnostics.length === before) {
     const outside = argumentOutsideParameter(engine, argType, paramType);
     if (outside) engine.addDiag(outside, narrowToIdentifier(node));
-    else checkObjectLiteralFields(engine, node, argType, paramType);
+    else if (node.type === 'ObjectExpression') checkObjectLiteralFields(engine, node, argType, paramType);
+    // A function literal takes the slot's types for its parameters, and its
+    // body is inferred gradually (a ternary of two tasks is one task).
+    else if (node.type !== 'ArrowFunctionExpression' && node.type !== 'FunctionExpression') {
+      // A record or list held in a variable: the same check on its fields
+      // and elements (an object literal is checked field by field above).
+      const deep = valueOutsideType(engine, argType, paramType);
+      if (deep) engine.addDiag(deep, narrowToIdentifier(node));
+    }
   }
 }
 
@@ -337,6 +346,68 @@ export function argumentOutsideParameter(engine: InferenceEngine, argType: Type,
   return `Type mismatch: Cannot unify '${shown(args)}' with '${shown(params)}' ('${shown(stray)}' does not fit)`;
 }
 
+/** Containers whose type argument is only read out (covariant), so a
+ *  narrower element fits: `[String]` for `[String | Null]`, not the reverse.
+ *  A user type's parameters may be inputs (`QueryTag params row`), so they
+ *  are not compared this way. */
+const COVARIANT_CONTAINERS = new Set(['Array', 'Promise']);
+
+/**
+ * The direction check of an argument (`argumentOutsideParameter`), also
+ * inside lists, promises and record fields: a value whose type has a union
+ * somewhere a narrower type is declared (`[String | Null]` for `[String]`,
+ * `{ name :: String | Null }` for `{ name :: String }`).  The symmetric
+ * unifier accepts those.  Returns the diagnostic, or null.
+ */
+export function valueOutsideType(engine: InferenceEngine, actual: Type, declared: Type, depth = 0): string | null {
+  if (depth > 6) return null;
+  const a = engine.maybeExpandAlias(engine.resolve(actual));
+  const d = engine.maybeExpandAlias(engine.resolve(declared));
+  if (a.tag === 'TCon' && d.tag === 'TCon' && a.name === d.name && COVARIANT_CONTAINERS.has(a.name)
+      && a.args.length === d.args.length) {
+    for (let i = 0; i < a.args.length; i++) {
+      const inner = valueOutsideType(engine, a.args[i], d.args[i], depth + 1);
+      if (inner) return inner;
+    }
+    return null;
+  }
+  if (a.tag === 'TFun' && d.tag === 'TFun') {
+    if (a === d) return null;
+    // A function goes where a function is expected: what the callee will
+    // pass (the declared parameters) has to fit what the function takes,
+    // so the parameters are compared the other way round
+    // (`xs.map (withVat (21))` with `xs :: [Number | String]` passes a
+    // `String` to `Number -> Number`); the result as a value.
+    const params = (t: Type): Type[] => {
+      const r = engine.resolve(t);
+      return r.tag === 'TCon' && r.name === T_TUPLE ? r.args : [r];
+    };
+    const given = params(d.param);
+    const taken = params(a.param);
+    for (let i = 0; i < Math.min(given.length, taken.length); i++) {
+      const inner = valueOutsideType(engine, given[i], taken[i], depth + 1);
+      if (inner) return inner;
+    }
+    return valueOutsideType(engine, a.result, d.result, depth + 1);
+  }
+  if (a.tag === 'TRecord' && d.tag === 'TRecord') {
+    if (a === d) return null;
+    for (const key of Object.keys(d.fields)) {
+      if (!(key in a.fields)) continue;
+      // A field that is exactly `Null` / `Undefined` on the expected side
+      // comes from a `null` literal in other code (the other branch of a
+      // `chain`), not from a declaration: JavaScript allows both there.
+      const expectedField = engine.resolve(d.fields[key]);
+      if (expectedField.tag === 'TCon' && expectedField.args.length === 0
+          && (expectedField.name === 'Null' || expectedField.name === 'Undefined')) continue;
+      const inner = valueOutsideType(engine, a.fields[key], d.fields[key], depth + 1);
+      if (inner) return inner;
+    }
+    return null;
+  }
+  return argumentOutsideParameter(engine, a, d);
+}
+
 /**
  * Excess-property check (as in TypeScript, for "fresh" literals only): an
  * object LITERAL passed where a NAMED closed record (a type alias) is
@@ -409,8 +480,9 @@ function editDistance(a: string, b: string): number {
 }
 
 /** Return a diagnostic message describing fields required by the
- *  parameter's closed record type that are absent from the argument's
- *  closed record type, or `null` if every required field is present. */
+ *  parameter's record type (closed or open: the listed fields of an open
+ *  record are required too) that are absent from the argument's closed
+ *  record type, or `null` if every required field is present. */
 function findMissingRecordFields(engine: InferenceEngine, argType: Type, paramType: Type): string | null {
   const stripOptional = (t: Type): Type[] => {
     const r = engine.resolve(t);
@@ -425,7 +497,9 @@ function findMissingRecordFields(engine: InferenceEngine, argType: Type, paramTy
   const argCands = stripOptional(argType);
   for (const p of paramCands) {
     const pExp = engine.maybeExpandAlias(p);
-    if (pExp.tag !== 'TRecord' || pExp.rest) continue;
+    // An open parameter (`{ name :: String, ...r }`) accepts extra fields,
+    // but the fields it lists are still required.
+    if (pExp.tag !== 'TRecord') continue;
     // Find at least one arg-side record that satisfies the param shape;
     // if every arg-side record is missing required fields, report the
     // gap against the first such candidate.
@@ -442,8 +516,9 @@ function findMissingRecordFields(engine: InferenceEngine, argType: Type, paramTy
       // parameter's declared type for that field does NOT admit Undefined.
       // A field typed as `T | Undefined` (or just `Undefined`) is implicitly
       // optional — omitting it on the argument is equivalent to `undefined`.
+      const fromLabel = new Set(pExp.labelKeys ?? []);
       const missing = Object.keys(pExp.fields).filter(k => {
-        if (k in aExp.fields) return false;
+        if (k in aExp.fields || fromLabel.has(k)) return false;
         return !typeAcceptsUndefined(engine.subst, pExp.fields[k]);
       });
       if (missing.length === 0) { anySatisfies = true; break; }

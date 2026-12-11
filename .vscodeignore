@@ -16,3 +16,4 @@ images/*.svg
 images/*.gif
 .github/**
 CONTRIBUTING.md
+site/**

@@ -140,6 +140,38 @@ const subUse = sub;
     const methodErr = errors(r).filter((d) => /subarray/.test(d.message));
     expect(methodErr).toHaveLength(0);
   });
+
+  test('reduce, some, find and index-aware callbacks on a Float64Array', () => {
+    const src = `
+// xs :: Float64Array
+const xs = new Float64Array(4);
+const total = xs.reduce((a, x) => a + x, 0);
+const weighted = xs.reduce((a, x, i) => a + x * i, 0);
+const anyBig = xs.some(x => x > 1);
+const first = xs.find((x, i) => i > 0 && x > 1);
+const scaled = xs.map((x, i) => x * i);
+const sorted = xs.slice().sort((a, b) => a - b);
+const totalUse = total;
+`;
+    const r = engine.infer(src);
+    expect(errors(r)).toHaveLength(0);
+    expect(typeAtToken(src, r, 'total')).toBe('Number');
+    expect(typeAtToken(src, r, 'anyBig')).toBe('Boolean');
+    expect(typeAtToken(src, r, 'first')).toBe('Number | Undefined');
+    expect(typeAtToken(src, r, 'scaled')).toBe('Float64Array');
+    expect(typeAtToken(src, r, 'sorted')).toBe('Float64Array');
+  });
+
+  test('a typed-array reduce with a wrong accumulator is still an error', () => {
+    const src = `
+// xs :: Float64Array
+const xs = new Float64Array(4);
+// bad :: String
+const bad = xs.reduce((a, x) => a + x, 0);
+`;
+    const r = engine.infer(src);
+    expect(errors(r).length).toBeGreaterThan(0);
+  });
 });
 
 // ── Issue 4: generator functions ──────────────────────────────────────────

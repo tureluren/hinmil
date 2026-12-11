@@ -87,8 +87,18 @@ export function inferMemberExpression(engine: InferenceEngine, node: estree.Memb
 }
 
 function inferMemberExpressionRaw(engine: InferenceEngine, node: estree.MemberExpression, env: TypeEnv): Type {
-  const objectType = inferExpression(engine, node.object, env);
+  let objectType = inferExpression(engine, node.object, env);
   let resolved = engine.subst.apply(objectType);
+  // `a?.b` on `A | Undefined`: the property of `A`; the chain adds the
+  // `Undefined` (see `ChainExpression`).
+  if ((node as { optional?: boolean }).optional && isUnion(resolved)) {
+    const present = removeNullUndefined(resolved);
+    if (present !== resolved) {
+      engine.optionalChainSkipped = true;
+      objectType = present;
+      resolved = present;
+    }
+  }
 
   // Expand type aliases (e.g., TCon('Person') from recursive type references)
   // so that record field access and method lookup work on the expanded type.

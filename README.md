@@ -1,4 +1,4 @@
-# HinMil — Hindley-Milner for JavaScript
+# HinMil — Haskell-like types for plain JavaScript
 
 [![VS Code Marketplace](https://badgen.net/vs-marketplace/v/hinmil.hinmil)](https://marketplace.visualstudio.com/items?itemName=hinmil.hinmil)
 [![Open VSX](https://img.shields.io/open-vsx/v/hinmil/hinmil)](https://open-vsx.org/extension/hinmil/hinmil)
@@ -6,11 +6,14 @@
 [![License: MIT](https://img.shields.io/github/license/tureluren/hinmil)](LICENSE)
 [![CI](https://github.com/tureluren/hinmil/actions/workflows/ci.yml/badge.svg)](https://github.com/tureluren/hinmil/actions/workflows/ci.yml)
 
-HinMil type-checks plain JavaScript. You write type signatures in ordinary
-comments, and a Hindley-Milner inference engine checks your code against them
-while you type. There is no build step and no transpilation — the files stay
-plain `.js`. It runs as a VS Code extension, in any editor with an LSP client,
-and as a command-line checker for CI.
+HinMil brings Haskell-like types to plain JavaScript. You write type
+signatures in ordinary comments, in the one-line notation Haskell uses, and an
+inference engine based on
+[Hindley-Milner](https://en.wikipedia.org/wiki/Hindley%E2%80%93Milner_type_system),
+the type system behind Haskell and ML, checks your code against them while you
+type. The name says it: **Hin**dley + **Mil**ner. There is no build step and
+no transpilation — the files stay plain `.js`. It runs as a VS Code extension,
+in any editor with an LSP client, and as a command-line checker for CI.
 
 ```javascript
 // lineTotal :: (Number, Number) -> Number
@@ -30,11 +33,32 @@ narrowing. The sections below cover all of it.
 
 ## Why HinMil?
 
-Hindley-Milner signatures are the notation the documentation of Ramda,
-Sanctuary, Fluture and fantasy-land uses: one line that says what a function
-takes and gives back. HinMil turns them into checked types. Write them in
-comments above your functions and your code stays plain JavaScript that runs
-as it is.
+Modern JavaScript is already largely functional: arrow functions,
+`map` / `filter` / `reduce`, immutable updates, promises, components that are
+functions, queries that are values. Hindley-Milner types, the type system of
+Haskell, were made for exactly that kind of code. A Hindley-Milner signature
+is one line that says what a function takes and gives back. HinMil turns
+those lines into checked types. Write them in comments above your functions
+and your code stays plain JavaScript that runs as it is.
+
+What that gives you:
+
+- **The signature is the documentation.** `withVat :: Number -> Number -> Number`
+  reads like a sentence, and because it is checked on every keystroke it
+  never goes stale.
+- **Inference does the rest.** Hindley-Milner finds the most general type of
+  every expression by itself. You annotate the boundaries (a function, a
+  module) and the code in between needs nothing.
+- **Generic without ceremony.** `Functor f => f Number -> f String` is one
+  function for lists, optional values and results alike. Higher-kinded types
+  like this are what TypeScript cannot express directly.
+- **No surprises from null.** A lookup that can miss says so in its type
+  (`a | Undefined`), and a check narrows it.
+- **Easy to review.** A one-line contract above every function makes code
+  quick to check, whether you, a colleague or an assistant wrote it; the
+  checker confirms the body keeps the promise.
+- **Nothing to migrate.** Start with one signature in one file; untyped code
+  keeps working next to it.
 
 ```javascript
 // ::constraint Functor f { f :: { map :: f a ~> (a -> b) -> f b } }
@@ -68,17 +92,18 @@ How it compares to the other ways of getting types into JavaScript:
 - **JSDoc + `checkJs`** when you want TypeScript's checker without a build
   step and do not mind the verbose tag syntax.
 - **HinMil** when you write JavaScript in a functional style (currying,
-  composition, algebraic data types, fantasy-land type classes) and want the
+  composition, algebraic data types, type classes such as `Functor`) and want the
   signatures you already write to be checked, without leaving plain `.js`.
 
 **Honest limitations:**
 
 - A package without HM annotations is `Any`, and `Any` fits everywhere. A
   check is only as strict as the types it can see.
-- Inference is strongest on functions and records. A method call or field
-  read on an unannotated parameter (`items => items.reduce (…)`,
-  `(o) => o.total`) stays open until the argument is known, so annotate the
-  functions you export.
+- Inference is strongest on functions and records. A method that only one
+  built-in type has types an unannotated parameter (`amount.toFixed (2)`
+  makes it a `Number`, `s.trim ()` a `String`), but a shared method or a
+  field read (`items => items.reduce (…)`, `(o) => o.total`) stays open
+  until the argument is known, so annotate the functions you export.
 
 ### A dialect of Hindley-Milner
 
@@ -92,13 +117,13 @@ only JavaScript has.
 |---|---|---|
 | `(amount, rate) => …`, several arguments at once | every function takes one argument | `(Number, Number) -> Number`; curried stays `Number -> Number -> Number` ([Calling Convention](#calling-convention)) |
 | `["Coffee", 3]` | `(String, Int)` | `[String, Number]`: parentheses mean an argument list ([Arrays & Tuples](#arrays--tuples)) |
-| `box.map (f)`, a method on its receiver | functions only | `Box a ~> (a -> b) -> Box b`, the fantasy-land arrow ([Method Annotations](#method-annotations)) |
+| `box.map (f)`, a method on its receiver | functions only | `Box a ~> (a -> b) -> Box b`, the method arrow ([Method Annotations](#method-annotations)) |
 | plain objects | data types with fixed fields | structural records `{ name :: String, ...rest }` ([Records](#records--row-polymorphism)) |
 | `null`, `undefined`, untyped packages | `Maybe` | `Null`, `Undefined`, `Any`, unions `Number \| Null` ([Union Types](#union--string-literal-types)) |
 | `"draft"`, `"paid"` as values | no literal types | `'draft' \| 'sent' \| 'paid'` |
 | arrays and objects with a `map` method | `instance Functor Maybe` | structural type classes: `::constraint Functor f { f :: { map :: f a ~> (a -> b) -> f b } }` ([`::constraint`](#constraint--type-classes)) |
 | `class Just { … }`, factory functions | `data Maybe a = Just a \| Nothing` | `Maybe :: Just a \| Nothing` plus a constructor annotation per variant ([Sum Types](#sum-types)) |
-| Ramda functions that take arguments in any grouping, type guards | — | directives such as [`::curried`](#curried--curried-library-functions) and [`::narrow`](#narrow--type-predicates) |
+| library functions that take their arguments in any grouping, type guards | — | directives such as [`::curried`](#curried--curried-library-functions) and [`::narrow`](#narrow--type-predicates) |
 
 The full list of places where the engine extends or bends textbook
 Hindley-Milner is in [TYPE-SYSTEM.md](TYPE-SYSTEM.md).
@@ -168,7 +193,6 @@ Hindley-Milner is in [TYPE-SYSTEM.md](TYPE-SYSTEM.md).
   - [Cross-package chaining](#cross-package-chaining)
 - [Using a typed npm package (consumer side)](#using-a-typed-npm-package-consumer-side)
   - [When signatures don't show up](#when-signatures-dont-show-up)
-  - [Ramda](#ramda)
 - [Built-in Method Types](#built-in-method-types)
   - [Array Methods](#array-methods)
   - [String Methods](#string-methods)
@@ -901,7 +925,7 @@ imports:
 // ::types ./demo
 
 // Types from an npm package's hinmil sidecar (also scoped: @scope/pkg):
-// ::types fantasy-box
+// ::types money-kit
 ```
 
 A `::types` target also brings the `::types` of that file with it, so a
@@ -1035,8 +1059,8 @@ const r = orEmpty([1, 2]);   // fine — without the ::rep this reports:
 ### `::curried` — Curried Library Functions
 
 Only in `.hm` files.  `::curried` directly above a declaration lets that
-function take its arguments in any grouping, the way the functions of Ramda
-and similar libraries do.  One `::curried` covers the overload lines of the
+function take its arguments in any grouping, the way the functions of
+auto-curried libraries do.  One `::curried` covers the overload lines of the
 name below it:
 
 ```
@@ -1167,7 +1191,7 @@ the engine extends or bends the textbook algorithm — is catalogued in
 | `Void` | No return value |
 | `Any` | A value nothing is known about (an import from an untyped package, `globalThis`); fits everywhere |
 
-Numeric refinements in the style of Sanctuary — `Integer`, `PositiveNumber`,
+Numeric refinements — `Integer`, `PositiveNumber`,
 `NegativeNumber`, `NonZeroInteger`, `PositiveInteger`, `NonNegativeInteger`,
 `FiniteNumber`, `ValidNumber`, `Float`, `Double`, … — are `Number` to the
 type checker. A numeric **literal** passed to such a parameter is checked
@@ -1561,9 +1585,8 @@ curriedTotal(2)(50, 10)      // apply + partial
 
 > **Note:** Without wrapping in `curry()`, a function with signature `(a, b, c) -> d` simply expects all arguments at once. The LSP only generates curried overloads when it detects the `curry()` call.
 
-A library whose functions are already curried (Ramda and its relatives) is
-described in a `.hm` file with [`::curried`](#curried--curried-library-functions);
-see [Ramda](#ramda) for a complete example.
+A library whose functions are already curried is described in a `.hm` file
+with [`::curried`](#curried--curried-library-functions).
 
 ### Pipe & Compose
 
@@ -1684,8 +1707,8 @@ computed expressions: for `orders[0].customer` bind the value to a
 
 #### Lookups that can miss
 
-`Map#get` returns `v | Undefined`: the key may be absent. Three ways to
-handle it:
+`Map#get` returns `v | Undefined`: the key may be absent. `Array#find` and
+`findLast` do the same: no element may match. Three ways to handle it:
 
 ```javascript
 // Fixture :: { id :: Number, team :: Number }
@@ -1696,6 +1719,11 @@ const rates = new Map ([["NL", 0.21], ["BE", 0.21]]);
 // 1. Check the result.
 // vatOrZero :: String -> Number
 const vatOrZero = (country) => rates.get (country) ?? 0;
+
+//    Optional chaining reads a field of what is there; the chain may be
+//    Undefined, so give it a fallback.
+// teamOf :: ([Fixture], Number) -> Number
+const teamOf = (fixtures, id) => fixtures.find (f => f.id === id)?.team ?? 0;
 
 // 2. Check the key first: after `has` on the same map and key, `get`
 //    cannot miss (also after `if (!m.has (k)) m.set (k, …);` and after
@@ -1716,6 +1744,21 @@ const groupByTeam = (fixtures) => {
 // 3. State it: you know the key is there (an invariant hinmil cannot see).
 // dutchVat :: Number
 const dutchVat = rates.get ("NL");
+```
+
+After `filter` with a presence check (`x => x != null`, `x !== undefined`,
+`x !== null`, `Boolean`, `x => !!x`) the elements are no longer `Null` /
+`Undefined`:
+
+```javascript
+// Product :: { sku :: String, price :: Number }
+
+// pricesOf :: ([Product], [String]) -> [Number]
+const pricesOf = (products, skus) =>
+  skus
+    .map (sku => products.find (p => p.sku === sku))
+    .filter (p => p != null)
+    .map (p => p.price);
 ```
 
 The third form works for any `const` whose value comes from a lookup —
@@ -1859,7 +1902,7 @@ go to definition on the type name jumps there.
 
 A *companion package* is an `@hm/<pkg>` package that ships sidecars
 for a package that has none itself (like `@types/*` in the TypeScript
-world): `lodash` → `@hm/lodash`, `@scope/pkg` → `@hm/scope__pkg`. It
+world): `date-kit` → `@hm/date-kit`, `@scope/pkg` → `@hm/scope__pkg`. It
 is only consulted when the package provides neither inline annotations
 nor its own sidecar.
 
@@ -1931,35 +1974,6 @@ A few common gotchas:
 - **Re-export chain >256 files** — scan cap is hit; declare a sidecar
   for the affected names.
 
-### Ramda
-
-Ramda does not ship HM types itself.  The example project
-[hinmil-example](https://github.com/tureluren/hinmil-example) has a
-[`hm-types/ramda.hm`](https://github.com/tureluren/hinmil-example/blob/main/hm-types/ramda.hm)
-for 84 of its most used functions (Ramda 0.29 and later), written with
-[`::curried`](#curried--curried-library-functions).  Copy it to
-`hm-types/ramda.hm` in your project, and named and namespace imports are
-typed, in Ramda's curried style, with the `__` placeholder:
-
-```javascript
-import * as R from "ramda";
-
-const orders = [
-  { id: "o1", customer: "Ada", total: 120, paid: true },
-  { id: "o2", customer: "Alan", total: 35, paid: false },
-];
-
-const unpaid = R.filter (R.propEq (false, "paid"), orders);  // the full order type
-const byCustomer = R.groupBy (R.prop ("customer")) (orders);  // orders per customer: { [String] :: [{ id, customer, … }] }
-const outstanding = R.pipe (R.map (R.prop ("total")), R.sum);  // [{ total :: Number, ...r }] -> Number
-const withoutFee = R.subtract (R.__, 2.5);                     // Number -> Number
-
-const broken = R.pipe (R.map (R.prop ("total")), R.sum, R.toUpper);
-// ✗ Type mismatch: Cannot unify 'String' with 'Number'
-```
-
-A function that is not in the file is `Any` once Ramda is installed.
-
 ---
 
 ## Built-in Method Types
@@ -1978,7 +1992,8 @@ result written `t` may be anything: `filter`, `find`, `some`, `every`,
 `findIndex` and `findLast(Index)` read it as truthy/falsy, so
 `orders.filter (o => o.paidAt)` needs no `Boolean`. `Awaited b` is `b`
 with a returned promise unwrapped (`then (x => fetchNext (x))` gives
-`Promise e Next`, not a promise of a promise).
+`Promise e Next`, not a promise of a promise). The same holds for `return`
+in an `async` function: `return res.json ()` without `await` is fine.
 
 ### Array Methods
 
@@ -1987,12 +2002,12 @@ with a returned promise unwrapped (`then (x => fetchNext (x))` gives
 | `map` | `((a, Number, [a]) -> b) -> [b]` |
 | `filter` | `((a, Number, [a]) -> t) -> [a]` |
 | `reduce` | `((b, a, Number, [a]) -> b, b \| Undefined) -> b` |
-| `find` | `((a, Number, [a]) -> t) -> a` |
+| `find` | `((a, Number, [a]) -> t) -> (a \| Undefined)` |
 | `some` | `((a, Number, [a]) -> t) -> Boolean` |
 | `every` | `((a, Number, [a]) -> t) -> Boolean` |
 | `flatMap` | `((a, Number, [a]) -> [b]) -> [b]` |
 | `forEach` | `((a, Number, [a]) -> b) -> ()` |
-| `concat` | `[a] ~> ([b] \| b) -> [a \| b]` |
+| `concat` | `[a] ~> (..., [b] \| b) -> [a \| b]` (any number of lists or single values) |
 | `includes` | `(a, Number \| Undefined) -> Boolean` |
 | `indexOf` | `(a, Number \| Undefined) -> Number` |
 | `slice` | `(Number \| Undefined, Number \| Undefined) -> [a]` |

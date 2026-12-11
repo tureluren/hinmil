@@ -57,6 +57,7 @@ import {
   typeAcceptsUndefined,
 } from './narrowing';
 import { freshVars} from './helpers';
+import { valueOutsideType } from './unifyDiag';
 import { narrowToIdentifier } from './annotations';
 import { matchFanOutCallee, inferFanOutCall, inferSpreadArrayCall, inferVariadicItems, inferCurryWrapperCall, inferVariadicWrapperCall, inferCurriedFunctionCall, shouldProtectPolymorphicParamArg, tryContainerSpreadChainCall, captureSpreadChainPeel, adaptCallbackArity, trySpreadChainCalleePeel } from './functionPatterns';
 import { getMethodNames} from '../registries/methodRegistry';
@@ -1160,10 +1161,21 @@ export function inferCallExpression(engine: InferenceEngine, node: estree.CallEx
 
       // JS callback adaptation: pad arity when actual function has fewer params
       // than the expected multi-arg callback slot (e.g. [1,2].map(String)).
+      const diagsBeforeArg = engine.diagnostics.length;
       try {
         adaptCallbackArity(engine, effectiveArgType, argSlots[i], node.arguments[i]);
       } finally {
         if (suppressHere) engine.suppressAutoUnion = false;
+      }
+      // A function passed by name (not a literal, whose parameters take the
+      // slot's types): the values the callee passes it must fit its
+      // parameters, `xs.map (withVat (21))` with `xs :: [Number | String]`.
+      if (!argIsFunctionLiteral && engine.diagnostics.length === diagsBeforeArg) {
+        const passed = engine.subst.apply(effectiveArgType);
+        if (passed.tag === 'TFun') {
+          const outside = valueOutsideType(engine, passed, engine.subst.apply(argSlots[i]));
+          if (outside) engine.addDiag(outside, narrowToIdentifier(node.arguments[i]));
+        }
       }
 
       // Numeric literal refinement: when the callee has an annotation with a

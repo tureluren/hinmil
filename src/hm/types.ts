@@ -253,6 +253,11 @@ export interface TRecord {
    *  string-keyed `fields` avoids ambiguous encoding while the label is
    *  still a variable. */
   labelFields?: Array<{ label: TLabel; type: Type }>;
+  /** Keys in {@link fields} that came from a resolved label field: a
+   *  lookup such as `prop :: k -> { [k] :: a, ...r } -> Maybe a` names the
+   *  field it reads, but callers may pass a record without it.  The
+   *  missing-field check skips these keys. */
+  labelKeys?: string[];
   /** Per-field type schemes captured at annotated member assignment time.
    *  When a member is assigned via `Obj.X = func` and an HM annotation
    *  `// X :: Obj.X :: ...` (or `// Obj.X :: ...`) is in scope, the

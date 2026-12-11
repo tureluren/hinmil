@@ -10,6 +10,7 @@
 // ============================================================================
 
 import type { InferenceEngine } from './index';
+import { valueOutsideType } from './unifyDiag';
 
 import {
   Type,
@@ -567,7 +568,19 @@ function validateAnnotatedBindingType(
           );
         }
       } else {
+        const before = engine.diagnostics.length;
         emitAnnotationUnify(engine, initType, annotatedType, decl);
+        // A union deeper in the value (`[String | Null]` for `[String]`):
+        // the unifier accepts it, the direction check does not.
+        // (A function is checked against its annotation through its body.)
+        if (engine.diagnostics.length === before && resolvedInit.tag !== 'TFun'
+            && valueOutsideType(engine, resolvedInit, annotatedType)
+            && !containsErrorType(resolvedInit) && !containsErrorType(annotatedType)) {
+          engine.addDiag(
+            annotationMismatchMessage(bindingNameFromNode(decl), resolvedInit, annotatedType),
+            narrowToIdentifier(decl),
+          );
+        }
       }
     } else {
       validateSumTypeFactoryFields(engine, scheme, initType, expectedType, decl);

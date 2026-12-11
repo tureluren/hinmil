@@ -233,13 +233,14 @@ describe('built-in sole owner does not coerce an unconstrained receiver', () => 
     engine = new InferenceEngine();
   });
 
-  test('precondition: `reduce` is owned only by the built-in Array', () => {
-    const owners = findMethodCandidates('reduce').map(([n]) => n);
+  // `flatMap` rather than `reduce`: the typed arrays own `reduce` too.
+  test('precondition: `flatMap` is owned only by the built-in Array', () => {
+    const owners = findMethodCandidates('flatMap').map(([n]) => n);
     expect(owners).toEqual(['Array']);
   });
 
-  test('`x => x.reduce` keeps the parameter polymorphic (not pinned to Array)', () => {
-    const r = engine.infer(`const f = (x) => x.reduce;`);
+  test('`x => x.flatMap` keeps the parameter polymorphic (not pinned to Array)', () => {
+    const r = engine.infer(`const f = (x) => x.flatMap;`);
     const t = typeToString(r.type);
     // No Array structure must leak into the inferred parameter type.
     expect(t).not.toContain('[');

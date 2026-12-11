@@ -3,7 +3,7 @@
 // a GIF shows is what you see when you clone that project.
 //
 //   npm run gifs                        — all scenes
-//   npm run gifs -- highlighting        — one scene (highlighting | diagnostics)
+//   npm run gifs -- highlighting        — one scene (highlighting | diagnostics | functional | classes | guide)
 //   npm run gifs -- --example <dir>     — the example project (default: ../hinmil-example)
 //   npm run gifs -- --vscode <dir>      — VS Code's resources/app directory
 //
@@ -74,6 +74,40 @@ const SCENES: Scene[] = [
       { fix: ['"3"', '3'] },
       { check: true }, { pause: 60 },
       { hoverOn: 'total =' }, { pause: 400 },
+    ],
+  },
+  {
+    name: 'functional',
+    out: 'images/functional.gif',
+    source: 'src/functional.js',
+    lines: 10,
+    width: 880,
+    typeFrom: 6,
+    after: [
+      { check: true }, { pause: 60 },
+      { hoverOn: 'price;' }, { pause: 380 },
+      { unhover: true }, { pause: 30 },
+      { replace: ['sku).price;', 'sku)?.price ?? 0;'] },
+      { check: true }, { pause: 60 },
+      { hoverOn: 'grossPrice =' }, { pause: 420 },
+    ],
+  },
+  {
+    name: 'classes',
+    out: 'images/classes.gif',
+    source: 'src/checkout.js',
+    lines: 17,
+    width: 880,
+    typeFrom: 15,
+    after: [
+      { check: true }, { pause: 60 },
+      { hoverOn: '"2.80"' }, { pause: 380 },
+      { unhover: true }, { pause: 30 },
+      { replace: ['"2.80"', '2.80'] },
+      { check: true }, { pause: 60 },
+      { hoverOn: 'cart =' }, { pause: 250 },
+      { unhover: true }, { pause: 20 },
+      { hoverOn: 'due =' }, { pause: 420 },
     ],
   },
   {

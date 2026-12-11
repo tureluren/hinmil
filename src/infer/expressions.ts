@@ -76,7 +76,7 @@ import {
 } from './narrowing';
 import { findConstructor, exportsToRecord } from './helpers';
 import { isUntypedModule } from './types';
-import { isRequireCall, getCallMarker, filterUnion, isHasTest } from './narrowing';
+import { isRequireCall, getCallMarker, filterUnion, isHasTest, typeAcceptsUndefined } from './narrowing';
 
 import { inferFunctionExpression } from './expr-functions';
 import { inferAssignmentExpression, stripUndefinedFromUnion } from './expr-assignment';
@@ -149,6 +149,22 @@ export function inferExpressionInner(engine: InferenceEngine, node: AstNode, env
           return present;
         }
       }
+      // `xs.filter (x => x != null)` (also `!== undefined`, `!== null`,
+      // `Boolean`, `x => !!x`): the result holds no null/undefined elements.
+      {
+        const removed = nonNullFilterRemoves(node as estree.CallExpression);
+        if (removed) {
+          const result = engine.subst.apply(engine.inferCallExpression(node as estree.CallExpression, env));
+          if (result.tag === 'TCon' && result.name === T_ARRAY && result.args.length === 1) {
+            const elem = filterUnion(engine.subst.apply(result.args[0]),
+              m => !(m.tag === 'TCon' && m.args.length === 0 && removed.includes(m.name)));
+            const narrowed = tCon(T_ARRAY, [elem]);
+            engine.recordNodeType(node, narrowed);
+            return narrowed;
+          }
+          return result;
+        }
+      }
       return engine.inferCallExpression(node as estree.CallExpression, env, expectedType);
     }
 
@@ -215,12 +231,20 @@ export function inferExpressionInner(engine: InferenceEngine, node: AstNode, env
 
     // --- Optional chaining: obj?.prop, obj?.[expr], obj?.() ---
     case 'ChainExpression': {
-      // ChainExpression wraps a MemberExpression or CallExpression.
-      // We infer the inner expression as-is; we do NOT add Undefined to
-      // the result because optional-chaining semantics are handled at
-      // the property/call level and adding Undefined would cause noise.
-      const innerType = inferExpression(engine, node.expression, env);
-      return innerType;
+      // ChainExpression wraps a MemberExpression or CallExpression.  An
+      // optional link on a value that may be `Null` / `Undefined`
+      // (`products.find (…)?.price`) reads the property on the rest, and
+      // the whole chain short-circuits to `Undefined`: added once, here.
+      const outerSkipped = engine.optionalChainSkipped;
+      engine.optionalChainSkipped = false;
+      try {
+        const innerType = inferExpression(engine, node.expression, env);
+        if (!engine.optionalChainSkipped) return innerType;
+        const result = engine.subst.apply(innerType);
+        return typeAcceptsUndefined(engine.subst, result) ? result : tUnion([result, tUndefined]);
+      } finally {
+        engine.optionalChainSkipped = outerSkipped;
+      }
     }
 
     // --- Sequence expression (comma operator): (a, b, c) → type of c ---
@@ -1570,4 +1594,49 @@ function narrowForOrRight(engine: InferenceEngine, left: AstNode, env: TypeEnv):
   return isNullCheckTest(left) || isHasTest(left)
     ? computeNarrowedEnvs(engine.subst, left, env, engine.annotationMap).altEnv
     : env;
+}
+
+
+/** For `xs.filter (callback)` with a callback that only keeps present
+ *  values, the type names it removes (`Null`, `Undefined`); otherwise null.
+ *  Recognised: `Boolean`, `x => x`, `x => !!x`, and `x => x != null`,
+ *  `x !== undefined`, `x !== null` (either operand order, also with
+ *  `function (x) { return …; }`). */
+function nonNullFilterRemoves(call: estree.CallExpression): string[] | null {
+  const callee = call.callee as AstNode;
+  if (callee.type !== 'MemberExpression' || (callee as unknown as estree.MemberExpression).computed) return null;
+  const prop = (callee as unknown as estree.MemberExpression).property as AstNode;
+  if (prop.type !== 'Identifier' || (prop as unknown as estree.Identifier).name !== 'filter') return null;
+  if (call.arguments.length !== 1) return null;
+  const both = ['Null', 'Undefined'];
+  const cb = call.arguments[0] as AstNode;
+  if (cb.type === 'Identifier' && (cb as unknown as estree.Identifier).name === 'Boolean') return both;
+  if (cb.type !== 'ArrowFunctionExpression' && cb.type !== 'FunctionExpression') return null;
+  const fn = cb as unknown as estree.ArrowFunctionExpression;
+  if (fn.params.length !== 1 || fn.params[0].type !== 'Identifier') return null;
+  const param = (fn.params[0] as estree.Identifier).name;
+  let body = fn.body as AstNode;
+  if (body.type === 'BlockStatement') {
+    const stmts = (body as unknown as estree.BlockStatement).body;
+    if (stmts.length !== 1 || stmts[0].type !== 'ReturnStatement' || !stmts[0].argument) return null;
+    body = stmts[0].argument as AstNode;
+  }
+  const isParam = (n: AstNode): boolean => n.type === 'Identifier' && (n as unknown as estree.Identifier).name === param;
+  if (isParam(body)) return both;
+  if (body.type === 'UnaryExpression') {
+    const inner = (body as unknown as estree.UnaryExpression).argument as AstNode;
+    if (inner.type === 'UnaryExpression' && isParam((inner as unknown as estree.UnaryExpression).argument as AstNode)) return both;
+    return null;
+  }
+  if (body.type !== 'BinaryExpression') return null;
+  const bin = body as unknown as estree.BinaryExpression;
+  const left = bin.left as AstNode, right = bin.right as AstNode;
+  const other = isParam(left) ? right : isParam(right) ? left : null;
+  if (!other) return null;
+  const isNull = other.type === 'Literal' && (other as unknown as estree.Literal).value === null;
+  const isUndefined = other.type === 'Identifier' && (other as unknown as estree.Identifier).name === 'undefined';
+  if (!isNull && !isUndefined) return null;
+  if (bin.operator === '!=') return both;
+  if (bin.operator === '!==') return isNull ? ['Null'] : ['Undefined'];
+  return null;
 }

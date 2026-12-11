@@ -38,6 +38,7 @@ import { exportsToRecord} from './helpers';
 import { isVariant } from '../registries/dataTypeRegistry';
 import { isUntypedModule } from './types';
 import { isLocalAnnotation } from '../commentParser';
+import { inAsyncBody, awaitedType } from './expr-functions';
 import type * as estree from '../estree';
 
 // Re-exports: these families moved to sibling modules; existing importers
@@ -264,7 +265,9 @@ export function inferStatement(engine: InferenceEngine, node: AstNode, env: Type
 
     case 'ReturnStatement':
       if (node.argument) {
-        const t = engine.inferExpression(node.argument, env);
+        const inferred = engine.inferExpression(node.argument, env);
+        // In an async function the returned promise is resolved.
+        const t = inAsyncBody(engine) ? awaitedType(engine, inferred) : inferred;
         // Record the type of THIS return (re-expressed under a local kind
         // equality when one is in force); the block's return collection
         // reads it back instead of guessing from source offsets.
