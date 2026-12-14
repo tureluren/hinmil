@@ -1252,3 +1252,84 @@ export function bakeCtorConstraintsOnAnnotation(engine: InferenceEngine, ann: Ty
     vars: ann.scheme!.vars.filter((id) => !bakedIds.has(id)),
   };
 }
+
+/**
+ * The annotation a function's BODY is checked against: every type variable
+ * under a union constraint (`::constraint Pricing t p { p :: (Number -> t) | t }`,
+ * or the inline `(A | B) v =>`) replaced by the union of its alternatives,
+ * and that constraint dropped.  Inside the body a value of `p` is exactly
+ * one of the alternatives, so `typeof pricing === "function"` can narrow it;
+ * as an opaque variable it could only be passed along.  Callers keep the
+ * constrained scheme (and its "does not satisfy" message).  Returns the
+ * scheme itself when nothing is expanded.
+ */
+export function bodySchemeForUnionConstraints(scheme: Scheme): Scheme {
+  const constraints = scheme.constraints;
+  if (!constraints || constraints.length === 0) return scheme;
+  // The scheme's own variables by name (constraints refer to them by name).
+  const quantified = new Set(scheme.vars);
+  const varByName = new Map<string, number>();
+  eachType(scheme.type, n => {
+    if (n.tag === 'TVar' && quantified.has(n.id) && !varByName.has(n.name)) varByName.set(n.name, n.id);
+  });
+  const replacements = new Map<number, Type>();
+  const kept: Constraint[] = [];
+  const newVars: number[] = [];
+  const schemeVarOf = (t: Type | undefined): number | undefined => {
+    if (!t || t.tag !== 'TVar') return undefined;
+    if (quantified.has(t.id)) return t.id;
+    return varByName.get(t.name);
+  };
+  for (const c of constraints) {
+    if (c.unionAlternatives && c.unionAlternatives.length > 0) {
+      const id = c.varId ?? varByName.get(c.typeVarName);
+      if (id === undefined || replacements.has(id)) { kept.push(c); continue; }
+      replacements.set(id, c.unionAlternatives.length === 1 ? c.unionAlternatives[0] : tUnion(c.unionAlternatives));
+      continue;
+    }
+    const def = lookupConstraint(c.className);
+    if (!def?.selfClauses || def.selfClauses.length === 0 || !def.headerParams) { kept.push(c); continue; }
+    const positional: Type[] = c.positionalArgs && c.positionalArgs.length > 0
+      ? c.positionalArgs
+      : [{ tag: 'TVar', id: varByName.get(c.typeVarName) ?? -1, name: c.typeVarName }];
+    if (positional.length !== def.headerParams.length) { kept.push(c); continue; }
+    const headerByName = new Map<string, Type>();
+    def.headerParams.forEach((name, i) => {
+      const id = schemeVarOf(positional[i]);
+      headerByName.set(name, id !== undefined ? { tag: 'TVar', id, name: (positional[i] as TVar).name } : positional[i]);
+    });
+    // Every clause has to constrain a variable of this scheme, or the
+    // constraint stays as it is (a concrete self slot is checked as before).
+    const selfIds = def.selfClauses.map(cl => schemeVarOf(headerByName.get(cl.selfParam)));
+    if (selfIds.some(id => id === undefined || replacements.has(id))) { kept.push(c); continue; }
+    def.selfClauses.forEach((clause, i) => {
+      // Header names become the use site's types; other variables of the
+      // clause are existential: a fresh variable of the scheme each.
+      const fresh = new Map<number, Type>();
+      const body = mapType(clause.body, n => {
+        if (n.tag !== 'TVar') return undefined;
+        const header = headerByName.get(n.name);
+        if (header) return header;
+        let v = fresh.get(n.id);
+        if (!v) { v = tVar(n.name); fresh.set(n.id, v); newVars.push((v as TVar).id); }
+        return v;
+      });
+      replacements.set(selfIds[i]!, body);
+    });
+  }
+  if (replacements.size === 0) return scheme;
+  // One constrained variable may occur in another's alternatives
+  // (`c :: [v] | Map k v, k :: Number | String`): replace those too.  A
+  // variable whose alternatives mention itself keeps that occurrence.
+  const replaceIn = (t: Type, seen: Set<number>): Type => mapType(t, n => {
+    if (n.tag !== 'TVar' || !replacements.has(n.id) || seen.has(n.id)) return undefined;
+    return replaceIn(replacements.get(n.id)!, new Set(seen).add(n.id));
+  });
+  const type = replaceIn(scheme.type, new Set());
+  return {
+    ...scheme,
+    vars: scheme.vars.filter(id => !replacements.has(id)).concat(newVars),
+    type,
+    constraints: kept,
+  };
+}

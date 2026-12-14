@@ -3,6 +3,23 @@
 All notable changes to HinMil are listed here. The project follows
 [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- The body of a function under a union constraint
+  (`::constraint Pricing t p { p :: (Number -> t) | t }`) can now use its
+  constrained parameter: inside the body `p` is the union of its
+  alternatives, so `typeof pricing === "function"` narrows it. Before, any
+  use gave "has type '(Number, Number) -> Number' but annotation expects
+  '(p, Number) -> Number'". Callers are still checked against the
+  alternatives, and the hover keeps the constraint.
+
+### Added
+
+- Playground: a "Constraints" example, from a single method constraint to
+  constraints with several type variables.
+
 ## 0.4.1 — 2026-12-14
 
 ### Added

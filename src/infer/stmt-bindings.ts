@@ -46,6 +46,7 @@ import { blockHasThisAssignment, hasSelfNewGuard, typeAcceptsUndefined } from '.
 import { usesLenientArrowCheck } from './annotation-rigid';
 import { maybeRigidCheck, hasUnknownTConDiagForScheme, expandAliases, narrowToIdentifier, annotationMismatchMessage, bindingNameFromNode } from './annotations';
 import { speculate } from './helpers';
+import { bodySchemeForUnionConstraints } from './constraints';
 import { isDataType, isVariant } from '../registries/dataTypeRegistry';
 import { getMethodNames, lookupMethod, isBuiltinType } from '../registries/methodRegistry';
 import { flushDeferredMemberAccesses } from './expr-member';
@@ -1011,6 +1012,7 @@ export function inferNamedBinding(
   // For annotated declarations, pre-extend env to enable self-recursion
   let inferEnv = env;
   let expectedType: Type | undefined;
+  let bodyScheme: Scheme | undefined;
   let selfRecTv: Type | undefined;
   if (annotation?.scheme) {
     inferEnv = inferEnv.extend(name, annotation.scheme);
@@ -1019,7 +1021,10 @@ export function inferNamedBinding(
     // `asGiven` marks these pending constraints as the binding's DECLARED
     // (given) constraints so validateMissingConstraints can check that callee-
     // required (wanted) constraints on the same type vars are entailed by them.
-    expectedType = engine.instantiateWithConstraints(annotation.scheme, decl, annotation, false, undefined, true);
+    // The body sees a union-constrained variable as its union (see
+    // bodySchemeForUnionConstraints); the binding keeps the annotation.
+    bodyScheme = bodySchemeForUnionConstraints(annotation.scheme);
+    expectedType = engine.instantiateWithConstraints(bodyScheme, decl, annotation, false, undefined, true);
 
     // For polymorphic annotations WITHOUT constraints (e.g. `RTask String a b`),
     // replace expectedType with one using wildcards (*) for free vars.
@@ -1151,7 +1156,7 @@ export function inferNamedBinding(
   }
 
   if (annotation?.scheme && !bodyHadOccursCheck) {
-    validateAnnotatedBindingType(engine, annotation.scheme, initType, expectedType, decl, naturalRecordFields);
+    validateAnnotatedBindingType(engine, bodyScheme ?? annotation.scheme, initType, expectedType, decl, naturalRecordFields);
   }
 
   // Validate the `::narrow` directive (the narrowed param index is resolved at
@@ -1416,13 +1421,16 @@ export function inferFunctionDeclaration(engine: InferenceEngine, node: estree.F
   const annotation = engine.lookupAnnotation(name, node.start);
   let expectedType: Type | undefined;
   let thisType: Type | undefined;
+  // The scheme the body is checked against (bodySchemeForUnionConstraints).
+  let bodyScheme: Scheme | undefined;
   if (annotation?.scheme) {
     if (annotation.receiver && annotation.methodType) {
       // Method annotation: create coordinated instantiation so receiver and
       // method type share the same fresh type variables.
       ({ thisType, expectedType } = engine.coordinateInstantiate(annotation));
     } else {
-      expectedType = engine.instantiateWithConstraints(annotation.scheme, node, annotation);
+      bodyScheme = bodySchemeForUnionConstraints(annotation.scheme);
+      expectedType = engine.instantiateWithConstraints(bodyScheme, node, annotation);
       // Detect constructor function: non-method annotation whose body uses
       // `this.x = ...` assignments.  Bind `this` to the annotation's return
       // type so that property assignments type-check, and
@@ -1453,7 +1461,7 @@ export function inferFunctionDeclaration(engine: InferenceEngine, node: estree.F
         // sufficient.
       } else if (!shouldSuppressSumTypeCheck(annotation.scheme, funcType, engine.typeAliases)) {
         const diagsBefore = engine.diagnostics.length;
-        engine.checkRigid(funcType, annotation.scheme, node);
+        engine.checkRigid(funcType, bodyScheme ?? annotation.scheme, node);
         // When the rigid check already produced a mismatch diagnostic the
         // follow-up unification would only restate the same conflict in a
         // less informative form ("Cannot unify '()' with 'RTask r e b'"),
@@ -1461,7 +1469,7 @@ export function inferFunctionDeclaration(engine: InferenceEngine, node: estree.F
         // engine's substitution stays in sync with the annotation.
         if (engine.diagnostics.length === diagsBefore) {
           // Reuse expectedType to preserve kv constraint id mapping
-          const annotatedType = expectedType ?? instantiate(annotation.scheme);
+          const annotatedType = expectedType ?? instantiate(bodyScheme ?? annotation.scheme);
           // A narrower union result passed the rigid check; bind it the same
           // way instead of restating a union mismatch.
           const widened = unifyWidening(engine.subst.apply(funcType), engine.subst.apply(annotatedType));

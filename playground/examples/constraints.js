@@ -1,5 +1,5 @@
 // @title Constraints
-// @description A constraint lists the methods a type must have. Strings, arrays and your own classes all qualify by having them; hover over a name to see its type.
+// @description A constraint lists what a type must have: methods, or a choice of types. Strings, arrays and your own classes qualify by having the methods; hover over a name to see its type.
 
 // 1. A constraint names methods, nothing more.
 // ::constraint Semigroup s { s :: { concat :: s ~> s -> s } }
@@ -56,3 +56,21 @@ const fold = (sample, xs) => combineAll (sample.empty (), xs);
 
 const folded = fold (new Money (0), [new Money (5)]);
 // ✗ Type 'Money' does not satisfy constraint 'Monoid': missing method 'empty'
+
+// 8. A constraint can have several type variables, and list alternatives
+//    instead of methods: a price is an amount per item, or a function of
+//    the quantity (t is what that function returns).
+// ::constraint Pricing t p { p :: (Number -> t) | t }
+
+// priceFor :: Pricing Number p => (p, Number) -> Number
+const priceFor = (pricing, quantity) =>
+  typeof pricing === "function" ? pricing (quantity) : pricing * quantity;
+// → Pricing Number p => (p, Number) -> Number
+
+const coffee = priceFor (3.5, 2);
+// → Number
+const bulk = priceFor (n => n >= 10 ? 2.8 * n : 3.5 * n, 12);
+const text = priceFor ("3.50", 2);
+// ✗ Type 'String' does not satisfy union constraint 'Pricing'
+const label = priceFor (n => "cheap", 2);
+// ✗ Type 'a -> String' does not satisfy union constraint 'Pricing'
