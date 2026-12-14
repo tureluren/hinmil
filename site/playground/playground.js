@@ -7,7 +7,9 @@
 
   var MONACO = 'https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min';
   var DOC_URI = 'file:///playground/main.js';
-  var STORE_KEY = 'hinmil-playground';
+  // Your last code, with the #load= link it was written against (its
+  // packages' types come from there): { code, load }.
+  var STORE_KEY = 'hinmil-playground-2';
   var examples = window.HINMIL_EXAMPLES || [];
   // The editor's settings (as `hinmil.*` in VS Code).  A function without a
   // signature is a hint here, not an information squiggle: several examples
@@ -78,6 +80,26 @@
   var hashParams = new URLSearchParams(location.hash.slice(1));
   var loadUrl = hashParams.get('load');
 
+  function readSaved() {
+    try {
+      // The first version kept only the code, without its #load= link: such
+      // code came back without the packages it imports.
+      localStorage.removeItem('hinmil-playground');
+      var saved = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+      if (saved && typeof saved.code === 'string' && saved.code.trim()) {
+        return { code: saved.code, load: typeof saved.load === 'string' ? saved.load : null };
+      }
+    } catch (e) { /* private mode, or damaged */ }
+    return null;
+  }
+  function save(code) {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify({ code: code, load: loadUrl || null })); } catch (e) { /* private mode */ }
+  }
+  // A plain visit continues with your last code, and with the examples and
+  // packages it was written against.
+  var saved = location.hash.length > 1 ? null : readSaved();
+  if (saved && saved.load) loadUrl = saved.load;
+
   function isText(v) { return typeof v === 'string'; }
   function fetchExamples(url) {
     var target;
@@ -97,7 +119,8 @@
       });
       var files = {};
       Object.keys(data.files || {}).forEach(function (k) { if (isText(data.files[k])) files[k] = data.files[k]; });
-      return { url: url, host: target.host, examples: list, files: files };
+      var name = isText(data.name) && data.name.trim() ? data.name.trim().slice(0, 40) : null;
+      return { url: url, host: target.host, name: name, examples: list, files: files };
     });
   }
 
@@ -390,7 +413,7 @@
   function fillExamples(bundle) {
     select.innerHTML = '';
     var groups = bundle && bundle.examples.length > 0
-      ? [{ label: 'From ' + bundle.host, list: bundle.examples }, { label: 'HinMil', list: window.HINMIL_EXAMPLES || [] }]
+      ? [{ label: bundle.name || 'From ' + bundle.host, list: bundle.examples }, { label: 'HinMil', list: window.HINMIL_EXAMPLES || [] }]
       : [{ label: null, list: examples }];
     groups.forEach(function (group) {
       var parent = select;
@@ -542,7 +565,7 @@
         showExample(null);
         setHash('');
       }
-      try { localStorage.setItem(STORE_KEY, model.getValue()); } catch (e) { /* private mode */ }
+      save(model.getValue());
       if (syncTimer) clearTimeout(syncTimer);
       syncTimer = setTimeout(sync, 120);
       setStatus('Checking…');
@@ -697,11 +720,9 @@
       return decodeHash().then(function (found) {
         if (found && found.example) return { code: found.example.code, example: found.example };
         if (found && found.code) return { code: found.code, example: null };
+        if (saved) return { code: saved.code, example: null };
         // A #load= link opens on its first example, not on earlier own code.
         if (loadedBundle && loadedBundle.examples.length > 0) return { code: loadedBundle.examples[0].code, example: loadedBundle.examples[0] };
-        var saved = null;
-        try { saved = localStorage.getItem(STORE_KEY); } catch (e) { /* private mode */ }
-        if (saved && saved.trim()) return { code: saved, example: null };
         return { code: examples[0] ? examples[0].code : '', example: examples[0] || null };
       });
     }
@@ -713,6 +734,7 @@
       return initialCode();
     }).then(function (first) {
       load(first.code, first.example);
+      if (saved && saved.load) setHash('');
       notify('textDocument/didOpen', { textDocument: { uri: DOC_URI, languageId: 'javascript', version: version, text: model.getValue() } });
       opened = true;
       if (loadError) $('description').textContent = loadError;

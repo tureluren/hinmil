@@ -2197,6 +2197,7 @@ files and jsDelivr are):
 ```json
 {
   "hinmilPlayground": 1,
+  "name": "mylib",
   "examples": [
     {
       "id": "mylib-basics",
@@ -2217,8 +2218,10 @@ The files land in the playground's workspace (paths relative to it, no
 `node_modules`. Only types are read: a sidecar package needs its
 `package.json` and `.hm` files, not its JavaScript; a package with inline
 annotations needs the annotated `.js` files. Nothing in the files runs.
-The examples appear first in the example menu, and share links keep the
-`load=` part.
+The examples appear first in the example menu, under `name` (optional;
+otherwise the host of the URL). Share links keep the `load=` part, and so
+does the code a visitor leaves behind: a later visit to the plain
+playground URL loads the same file again.
 
 ## Using a typed npm package (consumer side)
 
