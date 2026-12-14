@@ -124,17 +124,47 @@
     });
   }
 
+  // Libraries whose examples are always in the menu, after HinMil's own.
+  // Each hosts its playground file itself (the #load= format above).
+  var LIBRARIES = [
+    'https://raw.githubusercontent.com/tureluren/refql/main/playground/hinmil.json'
+  ];
+  var LIBRARY_TIMEOUT_MS = 5000;
+
+  function withTimeout(promise, ms) {
+    return Promise.race([promise, new Promise(function (_, reject) {
+      setTimeout(function () { reject(new Error('timed out')); }, ms);
+    })]);
+  }
+
   var loadError = null;
-  var loaded = loadUrl
+  var ownBundle = loadUrl
     ? fetchExamples(loadUrl).catch(function (err) {
       loadError = 'Could not load the examples from ' + loadUrl + ' (' + err.message + ').';
       return null;
     })
     : Promise.resolve(null);
+  // A library that does not answer in time is left out, without a message.
+  var libraryBundles = Promise.all(LIBRARIES.filter(function (url) { return url !== loadUrl; }).map(function (url) {
+    return withTimeout(fetchExamples(url), LIBRARY_TIMEOUT_MS).then(function (bundle) {
+      bundle.library = true;
+      return bundle;
+    }, function () { return null; });
+  })).then(function (list) { return list.filter(Boolean); });
+  var loaded = Promise.all([ownBundle, libraryBundles]).then(function (r) {
+    return { own: r[0], libraries: r[1] };
+  });
 
-  var serverReady = loaded.then(function (bundle) {
-    if (bundle) examples = bundle.examples.concat(examples);
-    worker.postMessage({ playgroundFiles: bundle ? bundle.files : {} });
+  var serverReady = loaded.then(function (bundles) {
+    var files = {};
+    var all = bundles.libraries.concat(bundles.own ? [bundles.own] : []);
+    all.forEach(function (bundle) {
+      bundle.examples.forEach(function (ex) { ex.bundle = bundle; });
+      Object.keys(bundle.files).forEach(function (k) { files[k] = bundle.files[k]; });
+    });
+    examples = (bundles.own ? bundles.own.examples : []).concat(examples);
+    bundles.libraries.forEach(function (bundle) { examples = examples.concat(bundle.examples); });
+    worker.postMessage({ playgroundFiles: files });
     return request('initialize', {
     processId: null,
     rootUri: 'file:///playground',
@@ -410,11 +440,16 @@
   }
 
   var select = $('example');
-  function fillExamples(bundle) {
+  function groupOf(bundle) {
+    return { label: bundle.name || 'From ' + bundle.host, list: bundle.examples };
+  }
+  function fillExamples(bundles) {
     select.innerHTML = '';
-    var groups = bundle && bundle.examples.length > 0
-      ? [{ label: bundle.name || 'From ' + bundle.host, list: bundle.examples }, { label: 'HinMil', list: window.HINMIL_EXAMPLES || [] }]
-      : [{ label: null, list: examples }];
+    var groups = [];
+    if (bundles && bundles.own && bundles.own.examples.length > 0) groups.push(groupOf(bundles.own));
+    groups.push({ label: 'HinMil', list: window.HINMIL_EXAMPLES || [] });
+    if (bundles) bundles.libraries.forEach(function (b) { if (b.examples.length > 0) groups.push(groupOf(b)); });
+    if (groups.length === 1) groups[0].label = null;
     groups.forEach(function (group) {
       var parent = select;
       if (group.label) {
@@ -436,12 +471,12 @@
     select.appendChild(custom);
   }
   fillExamples(null);
-  var loadedBundle = null;
+  var ownLoaded = null;
 
   function showExample(ex) {
     select.value = ex ? ex.id : '';
     var text = ex ? ex.description : 'Your own code. Pick an example to start over.';
-    if (ex && ex.loaded && loadedBundle) text += (text ? ' ' : '') + '(Example from ' + loadedBundle.host + '.)';
+    if (ex && ex.bundle && !ex.bundle.library) text += (text ? ' ' : '') + '(Example from ' + ex.bundle.host + '.)';
     $('description').textContent = text;
   }
 
@@ -722,15 +757,15 @@
         if (found && found.code) return { code: found.code, example: null };
         if (saved) return { code: saved.code, example: null };
         // A #load= link opens on its first example, not on earlier own code.
-        if (loadedBundle && loadedBundle.examples.length > 0) return { code: loadedBundle.examples[0].code, example: loadedBundle.examples[0] };
+        if (ownLoaded && ownLoaded.examples.length > 0) return { code: ownLoaded.examples[0].code, example: ownLoaded.examples[0] };
         return { code: examples[0] ? examples[0].code : '', example: examples[0] || null };
       });
     }
 
     // The examples (also those from #load=) are known once the server is ready.
     Promise.all([loaded, serverReady]).then(function (r) {
-      loadedBundle = r[0];
-      if (loadedBundle) fillExamples(loadedBundle);
+      ownLoaded = r[0].own;
+      fillExamples(r[0]);
       return initialCode();
     }).then(function (first) {
       load(first.code, first.example);
