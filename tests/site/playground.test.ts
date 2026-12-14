@@ -12,6 +12,7 @@ import * as path from 'path';
 import { buildPlayground } from '../../scripts/build-playground';
 import { PlaygroundWorker } from '../helpers/playgroundHarness';
 import { workspaceFiles } from '../../playground/workspaceFiles';
+import { ownExamples } from '../../playground/examples';
 
 interface Example { id: string; title: string; description: string; code: string }
 
@@ -34,6 +35,8 @@ afterAll(() => {
 });
 
 const exampleIds = ['start', 'objects', 'nulls', 'async', 'react', 'infer', 'curried', 'pipe', 'maybe', 'either', 'functor'];
+// The playground's own examples (playground/examples/*.js) come after them.
+const ownIds = ownExamples().map(e => e.id);
 
 describe('playground build', () => {
   it('bundles no Node built-ins', () => {
@@ -41,8 +44,9 @@ describe('playground build', () => {
     expect(bundle).not.toMatch(/require\(["'](fs|path|url|child_process|os)["']\)/);
   });
 
-  it('offers the landing-page examples, hero first', () => {
-    expect(examples.map(e => e.id).slice(0, exampleIds.length)).toEqual(exampleIds);
+  it('offers the landing-page examples, hero first, then its own', () => {
+    expect(ownIds).toContain('constraints');
+    expect(examples.map(e => e.id)).toEqual([...exampleIds, ...ownIds]);
     for (const e of examples) {
       expect(e.title).not.toBe('');
       expect(e.description).not.toBe('');
@@ -51,7 +55,7 @@ describe('playground build', () => {
 });
 
 describe('playground examples', () => {
-  it.each(exampleIds)('%s: the announced errors and types, nothing else', async (id) => {
+  it.each([...exampleIds, ...ownIds])('%s: the announced errors and types, nothing else', async (id) => {
     const example = examples.find(e => e.id === id)!;
     const lines = example.code.split('\n');
     const diagnostics = await worker.check(example.code);
