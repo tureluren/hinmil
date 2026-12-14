@@ -7,13 +7,14 @@
 [![CI](https://github.com/tureluren/hinmil/actions/workflows/ci.yml/badge.svg)](https://github.com/tureluren/hinmil/actions/workflows/ci.yml)
 
 HinMil brings Haskell-like types to plain JavaScript. You write type
-signatures in ordinary comments, in the one-line notation Haskell uses, and an
-inference engine based on
-[Hindley-Milner](https://en.wikipedia.org/wiki/Hindley%E2%80%93Milner_type_system),
-the type system behind Haskell and ML, checks your code against them while you
-type. The name says it: **Hin**dley + **Mil**ner. There is no build step and
-no transpilation — the files stay plain `.js`. It runs as a VS Code extension,
-in any editor with an LSP client, and as a command-line checker for CI.
+signatures in ordinary comments, in the one-line notation Haskell uses, and
+HinMil checks your code against them while you type. There is no build step
+and no transpilation — the files stay plain `.js`. It runs as a VS Code
+extension, in any editor with an LSP client, and as a command-line checker
+for CI.
+
+**[Try it in your browser →](https://tureluren.github.io/hinmil/playground/)**
+The playground runs the same checker, with nothing to install.
 
 ```javascript
 // lineTotal :: (Number, Number) -> Number
@@ -41,18 +42,26 @@ narrowing. The sections below cover all of it.
 
 Modern JavaScript is already largely functional: arrow functions,
 `map` / `filter` / `reduce`, immutable updates, promises, components that are
-functions, queries that are values. Hindley-Milner types, the type system of
-Haskell, were made for exactly that kind of code. A Hindley-Milner signature
-is one line that says what a function takes and gives back. HinMil turns
-those lines into checked types. Write them in comments above your functions
-and your code stays plain JavaScript that runs as it is.
+functions, queries that are values. Haskell's types were made for exactly
+that kind of code. A Haskell signature is one line that says what a function
+takes and gives back. HinMil turns those lines into checked types. Write them
+in comments above your functions and your code stays plain JavaScript that
+runs as it is.
+
+**Where the name comes from:** **Hin**dley + **Mil**ner. Roger Hindley and
+Robin Milner described the
+[type inference algorithm](https://en.wikipedia.org/wiki/Hindley%E2%80%93Milner_type_system)
+behind Haskell, ML and OCaml: it works out the most general type of every
+expression without annotations. HinMil's engine is built on it, extended for
+what JavaScript has and Haskell does not (see
+[A dialect of Hindley-Milner](#a-dialect-of-hindley-milner)).
 
 What that gives you:
 
 - **The signature is the documentation.** `withVat :: Number -> Number -> Number`
   reads like a sentence, and because it is checked on every keystroke it
   never goes stale.
-- **Inference does the rest.** Hindley-Milner finds the most general type of
+- **Inference does the rest.** HinMil finds the most general type of
   every expression by itself. You annotate the boundaries (a function, a
   module) and the code in between needs nothing.
 - **Generic without ceremony.** `Functor f => f Number -> f String` is one

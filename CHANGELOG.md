@@ -3,6 +3,17 @@
 All notable changes to HinMil are listed here. The project follows
 [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- **Playground** (<https://tureluren.github.io/hinmil/playground/>): try
+  HinMil in the browser, nothing to install. The language server runs in a
+  web worker on an in-memory file system, so errors, hover types,
+  completion, signature help and quick fixes are the same as in VS Code.
+  Comes with the examples from the website and share links that carry the
+  code in the URL. Built with `npm run build:playground`.
+
 ## 0.4.0 — 2026-12-11
 
 ### Fixed

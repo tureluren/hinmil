@@ -17,3 +17,5 @@ images/*.gif
 .github/**
 CONTRIBUTING.md
 site/**
+playground/**
+scripts/**

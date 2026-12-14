@@ -17,6 +17,7 @@
     <div class="wrap top-inner">
       <a class="brand" href="./"><img src="images/icon.svg" alt="" width="32" height="32"> HinMil</a>
       <nav>
+        <a href="playground/">Playground</a>
         <a href="#examples">Examples</a>
         <a href="#why">Why</a>
         <a href="#start">Get started</a>
@@ -35,7 +36,7 @@
           <p class="lead">HinMil checks plain <code>.js</code> files while you type. Write one comment above a function and inference does the rest. No build step, no migration, no new syntax.</p>
           <div class="cta">
             <a class="btn primary" href="https://marketplace.visualstudio.com/items?itemName=hinmil.hinmil">Install for VS Code</a>
-            <a class="btn" href="#examples">See examples</a>
+            <a class="btn" href="playground/">Try it in your browser</a>
           </div>
           <p class="small">Free and open source (MIT) · VS Code, Cursor, VSCodium, Windsurf, Neovim, Helix · CLI for CI</p>
         </div>
@@ -286,6 +287,7 @@ const nope = fmap (n =&gt; n * 2) (42);
 // ✗ Type mismatch: Cannot unify 'Number' with 'f Number'</code></pre>
           </div>
         </div>
+        <p class="ex-open"><a id="ex-open" class="btn" href="playground/#example=objects">Edit this example in the playground →</a></p>
         <p class="legend"><span class="t-name">name</span> <span class="t-op">::</span> <span class="t-con">Type</span> <span class="t-var">a</span> <span class="t-field">field</span> <span class="t-hint"><span class="t-op">→</span> inferred</span> <span class="t-err">✗ error</span></p>
       </div>
     </section>
@@ -293,7 +295,7 @@ const nope = fmap (n =&gt; n * 2) (42);
     <section id="why">
       <div class="wrap">
         <h2>Why Haskell-style types, in JavaScript, today?</h2>
-        <p>Modern JavaScript is already largely functional: arrow functions, <code>map</code> / <code>filter</code> / <code>reduce</code>, immutable updates, promises, components that are functions, queries that are values. Hindley-Milner types were made for exactly that kind of code. HinMil brings them to plain <code>.js</code>.</p>
+        <p>Modern JavaScript is already largely functional: arrow functions, <code>map</code> / <code>filter</code> / <code>reduce</code>, immutable updates, promises, components that are functions, queries that are values. Haskell's types were made for exactly that kind of code. HinMil brings them to plain <code>.js</code>.</p>
         <div class="grid3 why-cards">
           <div class="point">
             <h3>The signature is the documentation</h3>

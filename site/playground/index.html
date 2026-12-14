@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HinMil Playground — Haskell-like types for JavaScript, in your browser</title>
+  <meta name="description" content="Try HinMil without installing anything: write Haskell-like type signatures in JavaScript comments and see the errors, inferred types and completions as you type.">
+  <meta property="og:title" content="HinMil Playground — Haskell-like types for JavaScript">
+  <meta property="og:description" content="Type signatures in comments, checked while you type. Try it in your browser: nothing to install.">
+  <meta property="og:image" content="https://tureluren.github.io/hinmil/images/icon.png">
+  <meta property="og:url" content="https://tureluren.github.io/hinmil/playground/">
+  <link rel="icon" href="../images/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="playground.css">
+</head>
+<body class="pg">
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="../"><img src="../images/icon.svg" alt="" width="32" height="32"> HinMil <span class="pg-badge">Playground</span></a>
+      <nav>
+        <a href="../#examples">Examples</a>
+        <a href="https://github.com/tureluren/hinmil#readme">Docs</a>
+        <a href="https://marketplace.visualstudio.com/items?itemName=hinmil.hinmil">VS Code</a>
+        <a class="gh" href="https://github.com/tureluren/hinmil">GitHub ★</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="pg-bar">
+    <label class="pg-select">
+      <span>Example</span>
+      <select id="example" aria-label="Example"></select>
+    </label>
+    <p id="description" class="pg-description"></p>
+    <div class="pg-actions">
+      <span id="status" class="pg-status" role="status">Loading the type checker…</span>
+      <button type="button" id="share" class="btn">Share</button>
+    </div>
+  </div>
+
+  <main class="pg-main">
+    <div id="editor" class="pg-editor" aria-label="Code editor"></div>
+    <aside class="pg-side">
+      <h2>Problems <span id="count" class="pg-count"></span></h2>
+      <ul id="problems" class="pg-problems"></ul>
+      <div class="pg-help">
+        <h2>Try this</h2>
+        <ul>
+          <li><b>Hover</b> over a name to see its type, also where nothing is annotated.</li>
+          <li>Type <code>.</code> or press <kbd>Ctrl</kbd>+<kbd>Space</kbd> for completions from the types.</li>
+          <li>Write a signature in a comment: <code>// name :: Number -&gt; String</code>.</li>
+          <li>Errors are underlined; the light bulb offers a fix where there is one.</li>
+        </ul>
+        <p>This is the same type checker as the VS Code extension, running in your browser. Your code never leaves the page.</p>
+        <div class="cta">
+          <a class="btn primary" href="https://marketplace.visualstudio.com/items?itemName=hinmil.hinmil">Install for VS Code</a>
+          <a class="btn" href="https://github.com/tureluren/hinmil">★ Star on GitHub</a>
+        </div>
+        <p class="small">Also for Cursor, VSCodium and Windsurf (<a href="https://open-vsx.org/extension/hinmil/hinmil">Open VSX</a>), any LSP editor, and as a CLI: <code>npx hinmil src</code>.</p>
+      </div>
+    </aside>
+  </main>
+
+  <noscript><p class="wrap">The playground needs JavaScript.</p></noscript>
+  <script src="examples.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/loader.js"></script>
+  <script src="playground.js"></script>
+</body>
+</html>

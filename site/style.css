@@ -159,3 +159,8 @@ section[id] { scroll-margin-top: 64px; }
 .demo-stack h3 { font-size: 24px; margin-bottom: 6px; }
 .demo-stack p { color: var(--muted); margin: 0 0 16px; }
 .demo-stack img { width: 100%; }
+
+/* Under the examples: open the current one in the playground */
+.ex-open { margin: 16px 0 0; }
+.ex-open .btn { background: var(--yellow); border-color: var(--yellow); }
+.ex-open .btn:hover { border-color: var(--navy); }

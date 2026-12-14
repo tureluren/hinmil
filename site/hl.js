@@ -93,6 +93,8 @@
       var id = this.getAttribute('data-ex');
       document.querySelectorAll('.ex-tabs button').forEach(function (x) { x.setAttribute('aria-selected', x === this); }, this);
       document.querySelectorAll('.ex-panel').forEach(function (p) { p.hidden = p.id !== id; });
+      var open = document.getElementById('ex-open');
+      if (open) open.href = 'playground/#example=' + id.replace(/^ex-/, '');
     });
   }
   document.documentElement.classList.add('js');

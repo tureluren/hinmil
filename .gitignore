@@ -10,3 +10,5 @@ coverage/
 *.vsix
 *.tgz
 *.log
+/site/playground/worker.js
+/site/playground/examples.js

@@ -6,6 +6,10 @@ on:
     paths:
       - site/**
       - images/**
+      - src/**
+      - hm-types-builtin/**
+      - playground/**
+      - scripts/build-playground.ts
       - .github/workflows/pages.yml
   workflow_dispatch:
 
@@ -26,6 +30,13 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # The playground's type checker (worker.js) and examples (examples.js).
+      - run: npm run build:playground
       - name: Assemble site
         run: |
           mkdir -p _site/images
