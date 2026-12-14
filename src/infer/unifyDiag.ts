@@ -601,64 +601,78 @@ export function tryAutoUnion(engine: InferenceEngine, t1: Type, r1: Type, t2: Ty
  * signature into the TVar slot, so the constructor's call-overloads
  * become usable as the value's type at this site.
  */
+/**
+ * The ways a value of the uppercase TCon `tcon` can be called: its
+ * instance-callable annotations (`Name() :: T`), instantiated, with bare
+ * aliases expanded and the host's row and parameter arguments substituted
+ * (`QueryTag p row` turns `a -> Promise e [b]` into `p -> Promise e [row]`).
+ * Empty when the type declares no instance-callable.  Used for calls with
+ * arguments (`tryConstructorCallable`) and without (`calls.ts`).
+ */
+export function instanceCallableCandidates(engine: InferenceEngine, tcon: Type): Type[] {
+  if (tcon.tag !== 'TCon') return [];
+  // Only `Name() :: T` (instance-callable) annotations can describe
+  // how a value of an uppercase TCon is invoked.  The constructor
+  // scheme `Name :: ...` describes how to construct a `Name`, never
+  // how to call one — so it is intentionally NOT consulted here as
+  // a callable signature for an instance.
+  const localCallables = engine.instanceCallables.get(tcon.name);
+  if (!localCallables || localCallables.length === 0) return [];
+  const candidates: Type[] =
+    localCallables.map((s: Scheme) => instantiate(s)).filter((t: Type) => t.tag === 'TFun');
+  // Expand bare polymorphic type aliases (e.g. `[Selector]` →
+  // `[String | Prop a' | …]` with fresh TVars) inside each candidate.
+  // The scheme came from an imported sidecar that was parsed before
+  // the consumer's alias map existed, so bare uppercase references
+  // need lazy instantiation here.
+  const expandBareAliases = (t: Type): Type =>
+    mapType(t, n => {
+      if (n.tag !== 'TCon') return undefined;
+      if (!engine.typeAliases.has(n.name)) return undefined;
+      if (n.args.length !== 0) return undefined;
+      const vars = engine.typeAliasVars.get(n.name) ?? [];
+      if (vars.length === 0) return undefined;
+      return engine.maybeExpandAlias(n);
+    });
+  const expandedCandidates = candidates.map(c => {
+    const ec = expandBareAliases(c);
+    return ec.tag === 'TFun' ? ec : c;
+  });
+  // When the host TCon (the value being called) carries a row arg —
+  // e.g. `QueryTag {projected}` from a Picked projection — specialise
+  // the carrier TVar of each candidate's result with that row.  This
+  // turns `a -> RTask r e [b]` into `a -> RTask r e [{projected}]`,
+  // so the call's actual result type, signature help, and chained
+  // method completions all see the projected row instead of a bare
+  // type variable.  When the host also carries a parameter arg (the
+  // `p` in `QueryTag p row`), substitute that into the candidate's
+  // parameter slot so e.g. `p -> RTask r e [{projected}]` is what
+  // unification sees.
+  const slots = findHostSlots(tcon);
+  // Display-only fallback: a host without a parameter slot in its
+  // declared arity may still carry a `paramHint` attached during
+  // call-site post-processing (see `bindParamSlot` in
+  // `src/infer/calls.ts`).
+  const paramArg = slots.paramArg ?? tcon.paramHint ?? null;
+  const specialisedCandidates = expandedCandidates.map(cand => {
+    if (cand.tag !== 'TFun') return cand;
+    let out: Type = cand;
+    const { paramTVarId, carrierTVarId } = findOverloadSlots(out);
+    if (slots.rowArg && carrierTVarId !== null) {
+      out = substTVar(out, carrierTVarId, slots.rowArg);
+    }
+    if (paramArg && paramTVarId !== null) {
+      out = substTVar(out, paramTVarId, paramArg);
+    }
+    return out;
+  });
+  return specialisedCandidates;
+}
+
 export function tryConstructorCallable(engine: InferenceEngine, t1: Type, r1: Type, t2: Type, r2: Type): boolean {
   const tryOne = (tcon: Type, fn: Type, hostT: Type): boolean => {
     if (tcon.tag !== 'TCon' || fn.tag !== 'TFun') return false;
-    // Only `Name() :: T` (instance-callable) annotations can describe
-    // how a value of an uppercase TCon is invoked.  The constructor
-    // scheme `Name :: ...` describes how to construct a `Name`, never
-    // how to call one — so it is intentionally NOT consulted here as
-    // a callable signature for an instance.
-    const localCallables = engine.instanceCallables.get(tcon.name);
-    if (!localCallables || localCallables.length === 0) return false;
-    const candidates: Type[] =
-      localCallables.map((s: Scheme) => instantiate(s)).filter((t: Type) => t.tag === 'TFun');
-    // Expand bare polymorphic type aliases (e.g. `[Selector]` →
-    // `[String | Prop a' | …]` with fresh TVars) inside each candidate.
-    // The scheme came from an imported sidecar that was parsed before
-    // the consumer's alias map existed, so bare uppercase references
-    // need lazy instantiation here.
-    const expandBareAliases = (t: Type): Type =>
-      mapType(t, n => {
-        if (n.tag !== 'TCon') return undefined;
-        if (!engine.typeAliases.has(n.name)) return undefined;
-        if (n.args.length !== 0) return undefined;
-        const vars = engine.typeAliasVars.get(n.name) ?? [];
-        if (vars.length === 0) return undefined;
-        return engine.maybeExpandAlias(n);
-      });
-    const expandedCandidates = candidates.map(c => {
-      const ec = expandBareAliases(c);
-      return ec.tag === 'TFun' ? ec : c;
-    });
-    // When the host TCon (the value being called) carries a row arg —
-    // e.g. `QueryTag {projected}` from a Picked projection — specialise
-    // the carrier TVar of each candidate's result with that row.  This
-    // turns `a -> RTask r e [b]` into `a -> RTask r e [{projected}]`,
-    // so the call's actual result type, signature help, and chained
-    // method completions all see the projected row instead of a bare
-    // type variable.  When the host also carries a parameter arg (the
-    // `p` in `QueryTag p row`), substitute that into the candidate's
-    // parameter slot so e.g. `p -> RTask r e [{projected}]` is what
-    // unification sees.
-    const slots = findHostSlots(tcon);
-    // Display-only fallback: a host without a parameter slot in its
-    // declared arity may still carry a `paramHint` attached during
-    // call-site post-processing (see `bindParamSlot` in
-    // `src/infer/calls.ts`).
-    const paramArg = slots.paramArg ?? tcon.paramHint ?? null;
-    const specialisedCandidates = expandedCandidates.map(cand => {
-      if (cand.tag !== 'TFun') return cand;
-      let out: Type = cand;
-      const { paramTVarId, carrierTVarId } = findOverloadSlots(out);
-      if (slots.rowArg && carrierTVarId !== null) {
-        out = substTVar(out, carrierTVarId, slots.rowArg);
-      }
-      if (paramArg && paramTVarId !== null) {
-        out = substTVar(out, paramTVarId, paramArg);
-      }
-      return out;
-    });
+    const specialisedCandidates = instanceCallableCandidates(engine, tcon);
     for (const cand of specialisedCandidates) {
       try {
         const s = unify(cand, fn);

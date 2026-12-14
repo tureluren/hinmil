@@ -11,6 +11,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { buildPlayground } from '../../scripts/build-playground';
 import { PlaygroundWorker } from '../helpers/playgroundHarness';
+import { workspaceFiles } from '../../playground/workspaceFiles';
 
 interface Example { id: string; title: string; description: string; code: string }
 
@@ -105,6 +106,75 @@ describe('playground editing', () => {
     });
     const items: Array<{ label: string }> = Array.isArray(result) ? result : result?.items ?? [];
     expect(items.map(i => i.label)).toEqual(expect.arrayContaining(['name', 'email']));
+  });
+});
+
+describe('examples loaded from elsewhere (#load=…)', () => {
+  // The page posts the loaded files before the server starts; a library's
+  // package with its HM sidecars then types the example, as after an install.
+  // The neutral query-builder fixture stands in for such a library.
+  const FIXTURE = path.join(__dirname, '..', 'fixtures', 'scenarios', 'query-builder', '_node_modules');
+  const packageFiles = (): Record<string, string> => {
+    const files: Record<string, string> = {};
+    const walk = (dir: string, rel: string): void => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const from = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(from, `${rel}${entry.name}/`);
+        else if (!entry.name.endsWith('.js')) files[`${rel}${entry.name}`] = fs.readFileSync(from, 'utf8');
+      }
+    };
+    walk(FIXTURE, 'node_modules/');
+    return files;
+  };
+
+  let loadedWorker: PlaygroundWorker;
+  beforeAll(async () => {
+    loadedWorker = new PlaygroundWorker(path.join(outDir, 'worker.js'));
+    await loadedWorker.start({
+      ...packageFiles(),
+    });
+  }, 30_000);
+  afterAll(() => loadedWorker?.dispose());
+
+  it('types the example with the package\'s sidecars, without its JavaScript', async () => {
+    const code = `import SqlKit from "sqlkit";
+
+const { tables } = SqlKit ({ querier: (_q, _v) => Promise.resolve ([]) });
+const { Departments } = tables.core;
+
+const readAll = Departments (["id", "name"]);
+
+// names :: () -> Promise Error [String]
+const names = () => readAll ().then (rows => rows.map (row => row.name));
+
+// codes :: () -> Promise Error [String]
+const codes = () => readAll ().then (rows => rows.map (row => row.code));
+`;
+    const errors = (await loadedWorker.check(code)).filter(d => d.severity === 1);
+    expect(errors.map(d => `${d.line} ${d.message}`)).toEqual([
+      expect.stringMatching(/^12 Property 'code' does not exist on type '\{ id :: Number, name :: String \}'/),
+    ]);
+    expect(normalize(await loadedWorker.hover(6, 7) ?? '')).toContain('-> Promise e [{ id :: Number, name :: String }]');
+  });
+
+  it('keeps the files inside the workspace', () => {
+    expect(workspaceFiles({
+      'node_modules/kit/package.json': '{}',
+      './node_modules/kit/kit.hm': 'Kit :: Number',
+      '../escape.hm': 'x',
+      'node_modules/../../escape.hm': 'x',
+      '/hinmil/hm-types-builtin/react.hm': 'x',
+      'node_modules/kit/number.hm': 42,
+    })).toEqual({
+      '/playground/node_modules/kit/package.json': '{}',
+      '/playground/node_modules/kit/kit.hm': 'Kit :: Number',
+    });
+    expect(workspaceFiles(null)).toEqual({});
+  });
+
+  it('a worker without loaded files does not know the package', async () => {
+    const errors = (await worker.check('import SqlKit from "sqlkit";\n')).filter(d => d.severity === 1);
+    expect(errors.map(d => d.message).join('\n')).toMatch(/sqlkit/);
   });
 });
 

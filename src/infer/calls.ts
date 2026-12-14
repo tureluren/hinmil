@@ -57,7 +57,7 @@ import {
   typeAcceptsUndefined,
 } from './narrowing';
 import { freshVars} from './helpers';
-import { valueOutsideType } from './unifyDiag';
+import { valueOutsideType, instanceCallableCandidates } from './unifyDiag';
 import { narrowToIdentifier } from './annotations';
 import { matchFanOutCallee, inferFanOutCall, inferSpreadArrayCall, inferVariadicItems, inferCurryWrapperCall, inferVariadicWrapperCall, inferCurriedFunctionCall, shouldProtectPolymorphicParamArg, tryContainerSpreadChainCall, captureSpreadChainPeel, adaptCallbackArity, trySpreadChainCalleePeel } from './functionPatterns';
 import { getMethodNames} from '../registries/methodRegistry';
@@ -806,10 +806,20 @@ export function inferCallExpression(engine: InferenceEngine, node: estree.CallEx
     if (numArgs === 0 && resolvedCallee.tag === 'TCon'
         && /^[A-Z]/.test(resolvedCallee.name)) {
       const tconName = resolvedCallee.name;
-      const localScheme = engine.annotationMap.get(tconName)?.scheme;
-      const importedScheme = engine.importedConstructors.get(tconName);
+      // An instance-callable (`QueryTag() :: p -> Promise e [o]`) says how a
+      // value of this type is called, specialised to the value's own row and
+      // parameters: the same candidates as a call with arguments
+      // (`tryConstructorCallable`).  The constructor scheme below describes
+      // how to MAKE a value; it is only a fallback for older overrides that
+      // declare the callable form that way.
+      const callables = instanceCallableCandidates(engine, resolvedCallee);
+      const localScheme = callables.length > 0 ? undefined : engine.annotationMap.get(tconName)?.scheme;
+      const importedScheme = callables.length > 0 ? undefined : engine.importedConstructors.get(tconName);
       const scheme = localScheme ?? importedScheme;
-      if (scheme) {
+      if (callables.length > 0) {
+        calleeType = callables[0];
+        resolvedCallee = callables[0];
+      } else if (scheme) {
         const inst = instantiate(scheme);
         const candidates: Type[] = inst.tag === 'TCon' && inst.name === 'Union'
           ? inst.args.filter(a => a.tag === 'TFun')

@@ -439,6 +439,7 @@ const nope = fmap (n => n * 2) (42);
   - [3. Package globals](#3-package-globals)
   - [Merge order](#merge-order)
   - [Cross-package chaining](#cross-package-chaining)
+  - [A playground link for your package](#a-playground-link-for-your-package)
 - [Using a typed npm package (consumer side)](#using-a-typed-npm-package-consumer-side)
   - [When signatures don't show up](#when-signatures-dont-show-up)
 - [Built-in Method Types](#built-in-method-types)
@@ -2104,6 +2105,10 @@ ones for both value exports and type aliases:
 Sidecar files are watched: edits trigger transitive cache invalidation
 so downstream files re-check immediately.
 
+If your `package.json` has a `"files"` list, add the sidecars to it
+(`"files": ["build/**/*", "types.hm"]`), or npm leaves them out of the
+package and your users get no types. Check with `npm pack --dry-run`.
+
 ### 3. Package globals
 
 For symbols that should be in scope for every file in a consumer
@@ -2175,6 +2180,45 @@ explicitly with `// ::types`:
 This is useful when your signatures reference types declared in a
 dependency. Results are cached per package root, so transitive chains
 don't re-scan on every import.
+
+### A playground link for your package
+
+The [playground](https://tureluren.github.io/hinmil/playground/) can load
+examples from a URL, with the files they need, so people can try your
+typed package in the browser without installing anything:
+
+```
+https://tureluren.github.io/hinmil/playground/#load=https://example.com/hinmil.json
+```
+
+The file is JSON (https, at most 4 MB, served with CORS, as GitHub raw
+files and jsDelivr are):
+
+```json
+{
+  "hinmilPlayground": 1,
+  "examples": [
+    {
+      "id": "mylib-basics",
+      "title": "mylib: the basics",
+      "description": "One sentence shown above the editor.",
+      "code": "import { limit } from \"mylib\";\n\nconst page = limit (10);\n"
+    }
+  ],
+  "files": {
+    "node_modules/mylib/package.json": "{ \"name\": \"mylib\", \"main\": \"index.js\", \"hinmil\": { \"sidecars\": \"./types.hm\" } }",
+    "node_modules/mylib/types.hm": "limit :: Number -> Query"
+  }
+}
+```
+
+The files land in the playground's workspace (paths relative to it, no
+`..`) before the checker starts, as an install would put them in
+`node_modules`. Only types are read: a sidecar package needs its
+`package.json` and `.hm` files, not its JavaScript; a package with inline
+annotations needs the annotated `.js` files. Nothing in the files runs.
+The examples appear first in the example menu, and share links keep the
+`load=` part.
 
 ## Using a typed npm package (consumer side)
 

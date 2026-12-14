@@ -13,6 +13,18 @@ All notable changes to HinMil are listed here. The project follows
   completion, signature help and quick fixes are the same as in VS Code.
   Comes with the examples from the website and share links that carry the
   code in the URL. Built with `npm run build:playground`.
+- **Playground links for packages:** `#load=<url>` loads examples and
+  the files they need (a package's `package.json` and `.hm` sidecars)
+  from a JSON file, so a library can offer a ready-made playground. See
+  "A playground link for your package" in the README.
+
+### Fixed
+
+- Calling a value of a type with an instance-callable (`QueryTag() :: p ->
+  Promise e [o]`) without arguments used the type's constructor signature
+  instead: `readAll ().then (…)` gave "Property 'then' does not exist on
+  type QueryTag Undefined Undefined". It now uses the instance-callable,
+  like a call with arguments.
 
 ## 0.4.0 — 2026-12-11
 

@@ -92,7 +92,10 @@ export class PlaygroundWorker {
     this.toServer({ jsonrpc: '2.0', method, params });
   }
 
-  async start(): Promise<void> {
+  /** Start the server, with extra workspace files (paths relative to the
+   *  workspace, as an example loaded with #load=… brings them). */
+  async start(files: Record<string, string> = {}): Promise<void> {
+    this.toServer({ playgroundFiles: files });
     await this.request('initialize', {
       processId: null,
       rootUri: 'file:///playground',

@@ -63,7 +63,56 @@
     worker.postMessage({ jsonrpc: '2.0', method: method, params: params });
   }
 
-  var serverReady = request('initialize', {
+  // -------------------------------------------------------------------------
+  // Examples from elsewhere: #load=<url> fetches a JSON file with examples and
+  // the files they need (packages with their HinMil types, under
+  // node_modules).  A library can host one to offer a ready-made playground:
+  //   { "hinmilPlayground": 1,
+  //     "examples": [{ "id", "title", "description", "code" }],
+  //     "files": { "node_modules/<pkg>/package.json": "…", … } }
+  // The files go to the worker's in-memory workspace before the server
+  // starts; nothing in them runs.
+  // -------------------------------------------------------------------------
+
+  var MAX_LOAD_BYTES = 4 * 1024 * 1024;
+  var hashParams = new URLSearchParams(location.hash.slice(1));
+  var loadUrl = hashParams.get('load');
+
+  function isText(v) { return typeof v === 'string'; }
+  function fetchExamples(url) {
+    var target;
+    try { target = new URL(url, location.href); } catch (e) { return Promise.reject(new Error('not a URL')); }
+    if (target.protocol !== 'https:' && target.origin !== location.origin) return Promise.reject(new Error('only https links'));
+    return fetch(target.href, { credentials: 'omit' }).then(function (response) {
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      return response.text();
+    }).then(function (text) {
+      if (text.length > MAX_LOAD_BYTES) throw new Error('larger than 4 MB');
+      var data = JSON.parse(text);
+      if (!data || data.hinmilPlayground !== 1) throw new Error('not a HinMil playground file');
+      var list = (Array.isArray(data.examples) ? data.examples : []).filter(function (e) {
+        return e && isText(e.id) && isText(e.title) && isText(e.code);
+      }).map(function (e) {
+        return { id: e.id, title: e.title, description: isText(e.description) ? e.description : '', code: e.code, loaded: true };
+      });
+      var files = {};
+      Object.keys(data.files || {}).forEach(function (k) { if (isText(data.files[k])) files[k] = data.files[k]; });
+      return { url: url, host: target.host, examples: list, files: files };
+    });
+  }
+
+  var loadError = null;
+  var loaded = loadUrl
+    ? fetchExamples(loadUrl).catch(function (err) {
+      loadError = 'Could not load the examples from ' + loadUrl + ' (' + err.message + ').';
+      return null;
+    })
+    : Promise.resolve(null);
+
+  var serverReady = loaded.then(function (bundle) {
+    if (bundle) examples = bundle.examples.concat(examples);
+    worker.postMessage({ playgroundFiles: bundle ? bundle.files : {} });
+    return request('initialize', {
     processId: null,
     rootUri: 'file:///playground',
     workspaceFolders: [{ uri: 'file:///playground', name: 'playground' }],
@@ -76,6 +125,7 @@
         publishDiagnostics: { relatedInformation: false },
       },
     },
+    });
   }).then(function () { notify('initialized', {}); });
 
   // -------------------------------------------------------------------------
@@ -302,20 +352,30 @@
     if (typeof CompressionStream === 'undefined') return Promise.resolve('code=' + toBase64Url(bytes));
     return pipeThrough(bytes, new CompressionStream('deflate-raw')).then(function (z) { return 'z=' + toBase64Url(z); });
   }
-  function decodeHash(hash) {
-    var m = /^#(code|z|example)=(.*)$/.exec(hash);
-    if (!m) return Promise.resolve(null);
-    if (m[1] === 'example') {
-      var ex = exampleById(decodeURIComponent(m[2]));
+  function decodeHash() {
+    var id = hashParams.get('example');
+    if (id !== null) {
+      var ex = exampleById(id);
       return Promise.resolve(ex ? { example: ex } : null);
     }
+    var z = hashParams.get('z');
+    var plain = hashParams.get('code');
     try {
-      var bytes = fromBase64Url(m[2]);
-      if (m[1] === 'code') return Promise.resolve({ code: new TextDecoder().decode(bytes) });
-      return pipeThrough(bytes, new DecompressionStream('deflate-raw')).then(function (b) { return { code: new TextDecoder().decode(b) }; });
-    } catch (e) {
-      return Promise.resolve(null);
-    }
+      if (plain !== null) return Promise.resolve({ code: new TextDecoder().decode(fromBase64Url(plain)) });
+      if (z !== null) {
+        return pipeThrough(fromBase64Url(z), new DecompressionStream('deflate-raw'))
+          .then(function (b) { return { code: new TextDecoder().decode(b) }; }, function () { return null; });
+      }
+    } catch (e) { /* a damaged link: fall through */ }
+    return Promise.resolve(null);
+  }
+
+  /** Set the URL fragment, keeping `load=` (the examples stay available). */
+  function setHash(fragment) {
+    var parts = [];
+    if (loadUrl) parts.push('load=' + encodeURIComponent(loadUrl));
+    if (fragment) parts.push(fragment);
+    history.replaceState(null, '', parts.length ? '#' + parts.join('&') : location.pathname);
   }
 
   function toast(text) {
@@ -327,21 +387,39 @@
   }
 
   var select = $('example');
-  examples.forEach(function (ex) {
-    var option = document.createElement('option');
-    option.value = ex.id;
-    option.textContent = ex.title;
-    select.appendChild(option);
-  });
-  var custom = document.createElement('option');
-  custom.value = '';
-  custom.textContent = 'Your code';
-  custom.hidden = true;
-  select.appendChild(custom);
+  function fillExamples(bundle) {
+    select.innerHTML = '';
+    var groups = bundle && bundle.examples.length > 0
+      ? [{ label: 'From ' + bundle.host, list: bundle.examples }, { label: 'HinMil', list: window.HINMIL_EXAMPLES || [] }]
+      : [{ label: null, list: examples }];
+    groups.forEach(function (group) {
+      var parent = select;
+      if (group.label) {
+        parent = document.createElement('optgroup');
+        parent.label = group.label;
+        select.appendChild(parent);
+      }
+      group.list.forEach(function (ex) {
+        var option = document.createElement('option');
+        option.value = ex.id;
+        option.textContent = ex.title;
+        parent.appendChild(option);
+      });
+    });
+    var custom = document.createElement('option');
+    custom.value = '';
+    custom.textContent = 'Your code';
+    custom.hidden = true;
+    select.appendChild(custom);
+  }
+  fillExamples(null);
+  var loadedBundle = null;
 
   function showExample(ex) {
     select.value = ex ? ex.id : '';
-    $('description').textContent = ex ? ex.description : 'Your own code. Pick an example to start over.';
+    var text = ex ? ex.description : 'Your own code. Pick an example to start over.';
+    if (ex && ex.loaded && loadedBundle) text += (text ? ' ' : '') + '(Example from ' + loadedBundle.host + '.)';
+    $('description').textContent = text;
   }
 
   function renderProblems(editor) {
@@ -462,7 +540,7 @@
       if (loading) return;
       if (select.value !== '') {
         showExample(null);
-        history.replaceState(null, '', location.pathname);
+        setHash('');
       }
       try { localStorage.setItem(STORE_KEY, model.getValue()); } catch (e) { /* private mode */ }
       if (syncTimer) clearTimeout(syncTimer);
@@ -600,25 +678,27 @@
     select.addEventListener('change', function () {
       var ex = exampleById(select.value);
       if (!ex) return;
-      history.replaceState(null, '', '#example=' + ex.id);
+      setHash('example=' + encodeURIComponent(ex.id));
       load(ex.code, ex);
       editor.focus();
     });
 
     $('share').addEventListener('click', function () {
       var ex = exampleById(select.value);
-      var linkFor = ex && model.getValue() === ex.code ? Promise.resolve('example=' + ex.id) : encodeCode(model.getValue());
+      var linkFor = ex && model.getValue() === ex.code ? Promise.resolve('example=' + encodeURIComponent(ex.id)) : encodeCode(model.getValue());
       linkFor.then(function (fragment) {
-        history.replaceState(null, '', '#' + fragment);
+        setHash(fragment);
         var url = location.href;
         return navigator.clipboard.writeText(url).then(function () { toast('Link copied'); }, function () { toast('Link in the address bar'); });
       });
     });
 
     function initialCode() {
-      return decodeHash(location.hash).then(function (found) {
+      return decodeHash().then(function (found) {
         if (found && found.example) return { code: found.example.code, example: found.example };
         if (found && found.code) return { code: found.code, example: null };
+        // A #load= link opens on its first example, not on earlier own code.
+        if (loadedBundle && loadedBundle.examples.length > 0) return { code: loadedBundle.examples[0].code, example: loadedBundle.examples[0] };
         var saved = null;
         try { saved = localStorage.getItem(STORE_KEY); } catch (e) { /* private mode */ }
         if (saved && saved.trim()) return { code: saved, example: null };
@@ -626,11 +706,16 @@
       });
     }
 
-    Promise.all([initialCode(), serverReady]).then(function (r) {
-      var first = r[0];
+    // The examples (also those from #load=) are known once the server is ready.
+    Promise.all([loaded, serverReady]).then(function (r) {
+      loadedBundle = r[0];
+      if (loadedBundle) fillExamples(loadedBundle);
+      return initialCode();
+    }).then(function (first) {
       load(first.code, first.example);
       notify('textDocument/didOpen', { textDocument: { uri: DOC_URI, languageId: 'javascript', version: version, text: model.getValue() } });
       opened = true;
+      if (loadError) $('description').textContent = loadError;
       setStatus('Checking…');
       editor.focus();
     });

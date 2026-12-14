@@ -82,6 +82,21 @@ export const isKnown = known ({ department: 1 });
 `).join('\n')).toMatch(/HM1008 .*departmentId/);
   });
 
+  test('a query called without arguments runs it (the instance-callable, not the constructor)', () => {
+    // `readAll ()` is a call of the value: `QueryTag() :: p -> Promise e [o]`
+    // with p = Undefined.  It used to pick the constructor `QueryTag :: …`
+    // and give "Property 'then' does not exist on type QueryTag Undefined
+    // Undefined".
+    expect(lint('noArgs', `const readAll = Departments (["id", "name"]);
+
+// names :: () -> Promise Error [String]
+export const names = () => readAll ().then (rows => rows.map (row => row.name));
+
+// countryIds :: () -> Promise Error [Number]
+export const countryIds = () => readAll ().then (rows => rows.map (row => row.countryId));
+`)).toEqual([expect.stringMatching(/^13 HM1005 .*countryId/)]);
+  });
+
   test('insert carries the table row', () => {
     expect(lint('insert', `const insertDepartment = Departments.insert ([]);
 
