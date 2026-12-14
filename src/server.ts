@@ -420,7 +420,7 @@ connection.onInitialize((params: InitializeParams): InitializeResult => {
     },
     serverInfo: {
       name: 'hinmil',
-      version: '0.4.1',
+      version: '0.4.2',
     },
   };
 });

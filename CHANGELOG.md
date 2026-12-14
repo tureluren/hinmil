@@ -3,7 +3,7 @@
 All notable changes to HinMil are listed here. The project follows
 [semantic versioning](https://semver.org/).
 
-## Unreleased
+## 0.4.2 — 2026-12-14
 
 ### Fixed
 
