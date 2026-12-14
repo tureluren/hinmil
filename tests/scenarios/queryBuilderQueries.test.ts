@@ -97,6 +97,15 @@ export const countryIds = () => readAll ().then (rows => rows.map (row => row.co
 `)).toEqual([expect.stringMatching(/^13 HM1005 .*countryId/)]);
   });
 
+  test('a typo in a column names the columns, not every selector type', () => {
+    // The selector union also holds relations, filters and limits; the
+    // message lists only the column names, with the closest one.
+    const [message, ...rest] = lint('columnTypo', `const readNames = Departments (["id", "nmae"]);
+`);
+    expect(rest).toEqual([]);
+    expect(message).toMatch(/^7 HM1001 Type mismatch: 'nmae' is not one of '[^(]*'name'[^(|]* \(did you mean 'name'\?\)$/);
+  });
+
   test('insert carries the table row', () => {
     expect(lint('insert', `const insertDepartment = Departments.insert ([]);
 

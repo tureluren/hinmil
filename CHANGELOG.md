@@ -3,7 +3,7 @@
 All notable changes to HinMil are listed here. The project follows
 [semantic versioning](https://semver.org/).
 
-## Unreleased
+## 0.4.1 — 2026-12-14
 
 ### Added
 
@@ -17,6 +17,16 @@ All notable changes to HinMil are listed here. The project follows
   the files they need (a package's `package.json` and `.hm` sidecars)
   from a JSON file, so a library can offer a ready-made playground. See
   "A playground link for your package" in the README.
+
+### Changed
+
+- A string literal that is not one of a union's string literals now names
+  the allowed strings and the closest one, instead of printing the whole
+  union: `Type mismatch: 'paidd' is not one of 'draft', 'paid', 'sent'
+  (did you mean 'paid'?)`. Other members of the union are left out, so a
+  typo in a query builder's column list no longer prints every relation
+  and filter type the selector accepts. Also for record fields, JSX
+  attributes and list elements.
 
 ### Fixed
 

@@ -126,6 +126,9 @@ export function codeToCategory(code: number): ConfigurableDiagnosticCategory | n
 export function classifyDiagnosticCode(message: string): number {
   // Parse errors (filtered by mapInferenceDiagnostics, but classify anyway)
   if (message.startsWith('Parse error')) return HM_PARSE_ERROR;
+  // A string literal outside a union of literals (`'paidd' is not one of …`):
+  // first, because the literals themselves may contain any phrase below.
+  if (/^Type mismatch: '[^']*' is not one of /.test(message)) return HM_TYPE_MISMATCH;
 
   // Invalid `::narrow` directive (non-function / non-Boolean target, unmatched
   // label, etc.).  Parse-time narrow errors are wrapped in an

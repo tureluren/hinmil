@@ -162,7 +162,7 @@ const Badge = ({ label, tone }) =&gt; &lt;span className={"badge " + tone}&gt;{l
 const overdue = &lt;Badge label="Overdue" tone="danger" /&gt;;
 
 const typo = &lt;Badge label="Overdue" tone="dangr" /&gt;;
-// ✗ Type mismatch: … 'dangr'
+// ✗ 'dangr' is not one of 'danger', 'info', 'warning' (did you mean 'danger'?)
 const empty = &lt;Badge tone="info" /&gt;;
 // ✗ Missing required field 'label' on argument</code></pre>
           </div>

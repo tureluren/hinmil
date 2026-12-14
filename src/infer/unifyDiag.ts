@@ -166,7 +166,8 @@ export function unifyWithDiagnostic(engine: InferenceEngine, t1: Type, t2: Type,
       engine.addDiag(e.message, narrowToIdentifier(node));
       return;
     }
-    engine.addDiag(`Type mismatch: Cannot unify '${pretty1}' with '${pretty2}'`, narrowToIdentifier(node));
+    const literalMessage = literalOutsideChoices(engine, e.left, e.right) ?? literalOutsideChoices(engine, e.right, e.left);
+    engine.addDiag(literalMessage ?? `Type mismatch: Cannot unify '${pretty1}' with '${pretty2}'`, narrowToIdentifier(node));
 
     // Error recovery: poison free type variables involved in the failed
     // unification by binding them to the `$error` sentinel.  Subsequent
@@ -342,6 +343,9 @@ export function argumentOutsideParameter(engine: InferenceEngine, argType: Type,
   };
   const stray = args.filter(a => !fits(a));
   if (stray.length === 0) return null;
+  // One string literal (a `const` bound to one) outside the literal choices.
+  const strayLiteral = args.length === 1 ? stringLiteralOf(stray[0]) : null;
+  if (strayLiteral !== null && literalValues.length > 0) return literalChoiceMessage(strayLiteral, literalValues);
   const shown = (ts: Type[]): string => ts.length === 1 ? prettyTypeToString(ts[0]) : prettyTypeToString(tCon(T_UNION, ts));
   return `Type mismatch: Cannot unify '${shown(args)}' with '${shown(params)}' ('${shown(stray)}' does not fit)`;
 }
@@ -450,6 +454,46 @@ function findExcessRecordFields(engine: InferenceEngine, node: AstNode, paramTyp
   const hint = unknown.length === 1 ? closestName(unknown[0], known.filter(k => !keys.includes(k))) : null;
   const names = unknown.map(k => `'${k}'`).join(', ');
   return `Unknown field${unknown.length > 1 ? 's' : ''} ${names} on argument; expected '${typeToString(rec)}'${hint ? ` (did you mean '${hint}'?)` : ''}`;
+}
+
+/** The text of a string-literal type (`'paid'`, or a `const` bound to one), or null. */
+function stringLiteralOf(t: Type): string | null {
+  if (t.tag === 'TLabel' && t.kind === 'lit') return t.value;
+  if (t.tag === 'TCon' && t.stringLiteral !== undefined) return t.stringLiteral;
+  return null;
+}
+
+/** At most this many allowed strings are listed; the rest is counted. */
+const MAX_LISTED_CHOICES = 12;
+
+/**
+ * A string literal against a union with string-literal members
+ * (`'paidd'` for `'draft' | 'sent' | 'paid'`) is a typo far more often
+ * than a type error: name only the allowed strings, with the closest one,
+ * instead of printing the whole union (which, for a query-builder
+ * selector, also lists every relation and table type).
+ */
+function literalOutsideChoices(engine: InferenceEngine, literalSide: Type, unionSide: Type): string | null {
+  const value = stringLiteralOf(engine.resolve(literalSide));
+  if (value === null) return null;
+  let union = engine.resolve(unionSide);
+  if (union.tag === 'TCon' && union.name !== T_UNION) union = engine.maybeExpandAlias(union);
+  if (union.tag !== 'TCon' || union.name !== T_UNION) return null;
+  const choices: string[] = [];
+  for (const member of union.args) {
+    const text = stringLiteralOf(engine.resolve(member));
+    if (text !== null && !choices.includes(text)) choices.push(text);
+  }
+  if (choices.length === 0 || choices.includes(value)) return null;
+  return literalChoiceMessage(value, choices);
+}
+
+/** `Type mismatch: 'paidd' is not one of 'draft', 'paid', 'sent' (did you mean 'paid'?)` */
+function literalChoiceMessage(value: string, choices: string[]): string {
+  const listed = choices.slice(0, MAX_LISTED_CHOICES).map(c => `'${c}'`).join(', ');
+  const more = choices.length > MAX_LISTED_CHOICES ? ` and ${choices.length - MAX_LISTED_CHOICES} more` : '';
+  const hint = closestName(value, choices);
+  return `Type mismatch: '${value}' is not one of ${listed}${more}${hint ? ` (did you mean '${hint}'?)` : ''}`;
 }
 
 /** The candidate within edit distance 2 of `name` (closest first), or null. */

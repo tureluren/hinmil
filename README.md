@@ -23,7 +23,7 @@ const lineTotal = (quantity, unitPrice) => quantity * unitPrice;
 
 **Functional: a lookup that can miss.** `find` may return nothing, and HinMil knows it. Optional chaining fixes it, and the composed `grossPrice` gets its type without a single annotation.
 
-![Functional style: priceOf reads .price on the result of products.find, HinMil underlines it because find can return Undefined; after changing it to ?.price ?? 0 the hover on the unannotated grossPrice shows ([Product], String) -> Number](images/functional.gif)
+![Functional style: priceOf reads .price on the result of products.find, HinMil underlines it because find can return Undefined; after changing it to ?.price ?? 0 the hover on the unannotated grossPrice shows its inferred type, a function from a list of products and a name to a Number](images/functional.gif)
 
 **Object-oriented: a fluent shopping cart.** Classes, `this` and chained methods are checked too: one annotation per method, and a price typed as text is caught at the call.
 
@@ -229,7 +229,7 @@ const Badge = ({ label, tone }) => <span className={"badge " + tone}>{label}</sp
 const overdue = <Badge label="Overdue" tone="danger" />;
 
 const typo = <Badge label="Overdue" tone="dangr" />;
-// ✗ Type mismatch: … 'dangr'
+// ✗ 'dangr' is not one of 'danger', 'info', 'warning' (did you mean 'danger'?)
 const empty = <Badge tone="info" />;
 // ✗ Missing required field 'label' on argument
 ```
@@ -1616,7 +1616,7 @@ plain `String` does not fit a literal union (it could hold any text):
 
 ```javascript
 statusLabel ("paid");    // ok
-statusLabel ("piad");    // HM1001: 'piad' is not one of 'draft' | 'paid' | 'sent'
+statusLabel ("piad");    // HM1001: 'piad' is not one of 'draft', 'paid', 'sent' (did you mean 'paid'?)
 
 // fromInput :: String -> String
 const fromInput = (raw) => statusLabel (raw);
