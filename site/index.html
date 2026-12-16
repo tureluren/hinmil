@@ -180,20 +180,28 @@ const always = a =&gt; _ =&gt; a;
           </div>
           <div class="ex-panel" id="ex-curried" hidden>
             <h3 class="ex-title">Currying</h3>
-            <p>Curried signatures are the natural form. Partial application keeps the types precise.</p>
-<pre class="code"><code>// add :: Number -&gt; Number -&gt; Number
-const add = a =&gt; b =&gt; a + b;
+            <p>Wrap a function in your own curry and call it either way: one argument at a time, or all at once. Both are checked, and partial application keeps its type.</p>
+<pre class="code"><code>// curry :: ((a, b, ...) -&gt; z) -&gt; a -&gt; b -&gt; ... -&gt; z
+const curry = fn =&gt; function curried (...args) {
+  return args.length &gt;= fn.length
+    ? fn (...args)
+    : (...more) =&gt; curried (...args, ...more);
+};
 
-// map :: (a -&gt; b) -&gt; [a] -&gt; [b]
-const map = f =&gt; xs =&gt; xs.map (x =&gt; f (x));
+// add :: Number -&gt; Number -&gt; Number
+const add = curry ((a, b) =&gt; a + b);
 
-const incrementAll = map (add (1));
-// → [Number] -&gt; [Number]
+const oneByOne = add (1) (2);
+// → Number
+const atOnce = add (1, 2);
+// → Number
+const increment = add (1);
+// → Number -&gt; Number
 
-const ok = incrementAll ([1, 2, 3]);
-// → [Number]
-const bad = incrementAll (["1", "2"]);
-// ✗ Type mismatch: Cannot unify 'String' with 'Number'</code></pre>
+const wrong = add (1, "2");
+// ✗ Type mismatch: Cannot unify 'String' with 'Number'
+const tooMany = add (1, 2, 3);
+// ✗ Curried function called with 3 arguments, but only accepts up to 2</code></pre>
           </div>
           <div class="ex-panel" id="ex-pipe" hidden>
             <h3 class="ex-title">pipe</h3>

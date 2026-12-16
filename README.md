@@ -251,22 +251,32 @@ const always = a => _ => a;
 
 ### Currying
 
-Curried signatures are the natural form. Partial application keeps the types precise.
+Wrap a function in your own `curry` and call it either way: one argument at
+a time, or all at once. Both are checked, and partial application keeps its
+type:
 
 ```javascript
+// curry :: ((a, b, ...) -> z) -> a -> b -> ... -> z
+const curry = fn => function curried (...args) {
+  return args.length >= fn.length
+    ? fn (...args)
+    : (...more) => curried (...args, ...more);
+};
+
 // add :: Number -> Number -> Number
-const add = a => b => a + b;
+const add = curry ((a, b) => a + b);
 
-// map :: (a -> b) -> [a] -> [b]
-const map = f => xs => xs.map (x => f (x));
+const oneByOne = add (1) (2);
+// → Number
+const atOnce = add (1, 2);
+// → Number
+const increment = add (1);
+// → Number -> Number
 
-const incrementAll = map (add (1));
-// → [Number] -> [Number]
-
-const ok = incrementAll ([1, 2, 3]);
-// → [Number]
-const bad = incrementAll (["1", "2"]);
+const wrong = add (1, "2");
 // ✗ Type mismatch: Cannot unify 'String' with 'Number'
+const tooMany = add (1, 2, 3);
+// ✗ Curried function called with 3 arguments, but only accepts up to 2
 ```
 
 ### pipe
