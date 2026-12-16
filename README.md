@@ -1,4 +1,5 @@
-# HinMil — Haskell-like types for plain JavaScript
+# HinMil — Type-checking JavaScript with Haskell-like comments
+
 
 [![VS Code Marketplace](https://badgen.net/vs-marketplace/v/hinmil.hinmil)](https://marketplace.visualstudio.com/items?itemName=hinmil.hinmil)
 [![Open VSX](https://img.shields.io/open-vsx/v/hinmil/hinmil)](https://open-vsx.org/extension/hinmil/hinmil)
