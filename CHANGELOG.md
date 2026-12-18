@@ -3,6 +3,24 @@
 All notable changes to HinMil are listed here. The project follows
 [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- `Object.assign (target, undefined)` and `{ ...null }` no longer report
+  "Cannot merge: … contains a non-record operand": a `Null` or `Undefined`
+  source copies nothing. A source that may be missing
+  (`overrides :: { surface :: String } | Undefined`) is accepted when it only
+  overwrites fields the target already has.
+- A function without parameters passed by name (`const all = () => true;
+  keepWhere (all)`) is accepted where a callback with parameters is expected,
+  like the literal `() => true` already was. Its result is still checked.
+- A value with an instance-callable (a RefQL query, `SQLTag() :: p -> …`) now
+  fits where an annotation expects a function: under a function signature
+  (`// betsOf :: … -> …` over `const betsOf = selectBets`) and as a record field
+  (`{ bets: selectBets }` for an adapter type). Calls and arguments already
+  worked.
+
 ## 0.4.3 — 2026-12-17
 
 ### Added

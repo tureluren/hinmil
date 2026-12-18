@@ -10,7 +10,7 @@
 // ============================================================================
 
 import type { InferenceEngine } from './index';
-import { valueOutsideType } from './unifyDiag';
+import { bridgeCallableValues, valueOutsideType } from './unifyDiag';
 
 import {
   Type,
@@ -336,6 +336,19 @@ function emitAnnotationUnify(
     const r1 = engine.resolve(initType);
     const r2 = engine.resolve(annotatedType);
     if (containsErrorType(r1) || containsErrorType(r2)) return;
+    // A value with an instance-callable (`SQLTag() :: p -> …`) where the
+    // annotation expects a function, also as a record field.
+    {
+      const bridged = bridgeCallableValues(engine, r1, r2);
+      if (bridged !== r1) {
+        try {
+          engine.subst.mergeFrom(unify(engine.resolve(bridged), r2));
+          return;
+        } catch (err) {
+          if (!(err instanceof UnificationError)) throw err;
+        }
+      }
+    }
     // TCon → callable overload promotion.
     // When the inferred type is a bare TCon (e.g. `QueryTag b` returned by a
     // call to `Organisation([...])`) and that constructor has an overloaded

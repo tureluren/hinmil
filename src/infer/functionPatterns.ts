@@ -1068,6 +1068,11 @@ export function trySpreadChainCalleePeel(
  * is a multi-arg Tuple function and the actual arg is a function with fewer
  * params, pad the arg type to match the expected shape instead of erroring.
  */
+/** The parameter of a function that takes none: `()`. */
+function isVoidParam(t: Type): boolean {
+  return (t.tag === 'TCon' && t.name === 'Void' && t.args.length === 0) || (isTuple(t) && t.args.length === 0);
+}
+
 export function adaptCallbackArity(engine: InferenceEngine, argType: Type, argSlot: Type, argNode: AstNode): void {
     const resolvedArg = engine.subst.apply(argType);
     const resolvedExpected = engine.subst.apply(argSlot);
@@ -1119,6 +1124,15 @@ export function adaptCallbackArity(engine: InferenceEngine, argType: Type, argSl
         }
         const paddedType = tFun(tTuple(expectedParams), resolvedArg.result);
         engine.unifyWithDiagnostic(paddedType, argSlot, argNode);
+        return;
+      }
+
+      // (1b) Actual takes NO params (`const all = () => true`, passed by
+      //     name where `a -> Boolean` is expected): JS ignores the argument.
+      //     A function literal already takes the slot's parameter; a named
+      //     one has `()` as its parameter, so align only the results.
+      if (isVoidParam(resolvedArg.param) && !isVoidParam(resolvedExpected.param)) {
+        engine.unifyWithDiagnostic(tFun(resolvedExpected.param, resolvedArg.result), argSlot, argNode);
         return;
       }
 

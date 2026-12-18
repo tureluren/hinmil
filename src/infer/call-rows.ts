@@ -12,7 +12,7 @@
 // ============================================================================
 
 import type { TLabel, TRecord } from '../hm/types';
-import { isAppliedObject, isAnyType, tAnyType, tString, T_OBJECT } from '../hm/types';
+import { isAppliedObject, isAnyType, isUnion, tAnyType, tString, T_OBJECT } from '../hm/types';
 import type { InferenceEngine } from './index';
 import {
   Type,
@@ -1179,6 +1179,37 @@ export function applyMergeReduction(engine: InferenceEngine, result: Type, node?
     // `env :: Any`) has an unknown shape, so the merge has too: `Any`, not
     // a "non-record operand" error.
     if (expanded.some(isAnyType)) return tAnyType;
+    // `Object.assign (target, undefined)` and `{ ...null }` copy nothing:
+    // a `Null` / `Undefined` operand drops out, as long as another remains.
+    const nothing = (e: Type): boolean =>
+      e.tag === 'TCon' && (e.name === 'Undefined' || e.name === 'Null') && e.args.length === 0;
+    if (expanded.some(nothing) && !expanded.every(nothing)) {
+      const kept = reducedArgs.filter((_a, i) => !nothing(expanded[i]));
+      if (kept.length === 1) return kept[0];
+      return applyMergeReduction(engine, { ...n, args: kept }, node);
+    }
+    // An operand that may be missing (`overrides :: { surface :: String } |
+    // Undefined`) overwrites fields the operands before it already have, so
+    // every field is there either way: merge its record.  A field it would
+    // add stays an error, as it may be missing.
+    {
+      const known = new Set<string>();
+      let changed = false;
+      const args = reducedArgs.slice();
+      expanded.forEach((e, i) => {
+        if (isUnion(e)) {
+          const members = e.args.filter(m => !nothing(m));
+          const rest = members.length === 1 ? engine.maybeExpandAlias(engine.subst.apply(members[0])) : null;
+          if (members.length < e.args.length && rest && rest.tag === 'TRecord' && !rest.rest
+              && Object.keys(rest.fields).every(k => known.has(k))) {
+            args[i] = rest;
+            changed = true;
+          }
+        }
+        if (e.tag === 'TRecord') for (const k of Object.keys(e.fields)) known.add(k);
+      });
+      if (changed) return applyMergeReduction(engine, { ...n, args }, node);
+    }
     // Dictionary merge: `Object k a` operands (an FP library's `Object String Any`)
     // plus closed record literals — `Object.assign ({}, dictA, dictB)`,
     // `Object.assign (withoutNulls (row), { id }, { at })` — merge to

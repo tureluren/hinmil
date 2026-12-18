@@ -713,6 +713,38 @@ export function instanceCallableCandidates(engine: InferenceEngine, tcon: Type):
   return specialisedCandidates;
 }
 
+/**
+ * A value whose type has an instance-callable (`SQLTag() :: p -> Promise e [o]`)
+ * is a function too.  Where an annotation expects a function — the whole
+ * value (`// run :: Number -> String` over `const run = query`) or a record
+ * field (`{ bets: selectBets }` for `{ bets :: { id :: Number } -> … }`) —
+ * use the callable form that fits, so the rigid check compares functions.
+ * Calls and arguments already go through `tryConstructorCallable`.
+ */
+export function bridgeCallableValues(engine: InferenceEngine, inferred: Type, expected: Type, depth = 0): Type {
+  if (depth > 4) return inferred;
+  const inf = engine.subst.apply(inferred);
+  const exp = engine.maybeExpandAlias(expected);
+  if (inf.tag === 'TCon' && exp.tag === 'TFun') {
+    for (const cand of instanceCallableCandidates(engine, inf)) {
+      try { unify(cand, exp); return cand; } catch { /* try next */ }
+    }
+    return inferred;
+  }
+  if (inf.tag === 'TRecord' && exp.tag === 'TRecord') {
+    let changed = false;
+    const fields: Record<string, Type> = {};
+    for (const [k, t] of Object.entries(inf.fields)) {
+      const want = exp.fields[k];
+      const bridged = want ? bridgeCallableValues(engine, t, want, depth + 1) : t;
+      if (bridged !== t) changed = true;
+      fields[k] = bridged;
+    }
+    return changed ? { ...inf, fields } : inferred;
+  }
+  return inferred;
+}
+
 export function tryConstructorCallable(engine: InferenceEngine, t1: Type, r1: Type, t2: Type, r2: Type): boolean {
   const tryOne = (tcon: Type, fn: Type, hostT: Type): boolean => {
     if (tcon.tag !== 'TCon' || fn.tag !== 'TFun') return false;
