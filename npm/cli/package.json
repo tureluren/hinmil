@@ -1,7 +1,7 @@
 {
   "name": "hinmil",
-  "version": "0.4.2",
-  "description": "Hindley-Milner type checking for plain JavaScript: type signatures in comments, no build step. Command-line checker and language server",
+  "version": "0.4.3",
+  "description": "Type-checking JavaScript with Haskell-like comments: errors while you type, no build step. Command-line checker and language server",
   "license": "MIT",
   "author": "Rafael Tureluren",
   "repository": {

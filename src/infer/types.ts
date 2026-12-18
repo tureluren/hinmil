@@ -204,6 +204,8 @@ export interface InferenceResult {
   callSiteOverloadIndex?: Map<number, number>;
   /** Top-level bindings from the final environment (name → Scheme), for identifier completion. */
   topLevelBindings: Map<string, Scheme>;
+  /** Specifiers that resolved to {@link UNTYPED_MODULE}: their names are `Any`. */
+  untypedImports?: Set<string>;
   /** Set of variant names that belong to a sumtype sum type (for hover). */
   dataVariantNames: Set<string>;
   /** Map from a `.constructor` property-node start offset to the parent

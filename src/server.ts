@@ -420,7 +420,7 @@ connection.onInitialize((params: InitializeParams): InitializeResult => {
     },
     serverInfo: {
       name: 'hinmil',
-      version: '0.4.2',
+      version: '0.4.3',
     },
   };
 });
@@ -1129,6 +1129,7 @@ function validateTextDocument(textDocument: TextDocument): void {
     insertions,
     settings: settingsFor(textDocument.uri),
     circularImports: importCtx.getCircularImports(textDocument.uri),
+    typesDir: importCtx.typesDir,
   }));
 
   // Kick off (or continue) background warming of the workspace-export

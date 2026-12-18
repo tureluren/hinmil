@@ -38,6 +38,7 @@ import {
   detectCircularImports,
   detectDuplicateImports,
   detectMissingSignatures,
+  detectUntypedImports,
   filterAnnotationMismatchDiagnostics,
   filterDiagnosticsInsideBindings,
   filterIgnoredDiagnostics,
@@ -69,6 +70,8 @@ export interface BuildDiagnosticsOptions {
   insertions: number[];
   settings: HinMilSettings;
   circularImports?: Set<string>;
+  /** Folder for type stubs, named in the untyped-import message. */
+  typesDir?: string;
 }
 
 /** Apply the exact post-inference diagnostic policy shared by LSP and CLI. */
@@ -118,6 +121,12 @@ export function buildDiagnostics(options: BuildDiagnosticsOptions): Diagnostic[]
   diagnostics.push(...detectCircularImports(
     source, document, options.circularImports ?? new Set<string>(),
   ));
+  const untypedSeverity = levelToSeverity(settings.diagnostics.untypedImports);
+  if (untypedSeverity !== null && result.untypedImports && result.untypedImports.size > 0) {
+    diagnostics.push(...detectUntypedImports(
+      source, document, result.untypedImports, untypedSeverity, options.typesDir ?? DEFAULT_TYPES_DIR,
+    ));
+  }
   return filterIgnoredDiagnostics(diagnostics, ignoredLines);
 }
 
@@ -243,6 +252,7 @@ export class ProjectChecker {
         insertions,
         settings: this.settings,
         circularImports: this.importContext.getCircularImports(uri),
+        typesDir: this.config.typesDir,
       }),
     };
   }

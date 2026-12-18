@@ -158,6 +158,11 @@
               "$ref": "#/definitions/diagnosticLevel",
               "default": "off",
               "description": "Non-function variable declarations that have no HM type annotation."
+            },
+            "untypedImports": {
+              "$ref": "#/definitions/diagnosticLevel",
+              "default": "off",
+              "description": "Imports from a package without HM types: everything imported from it is Any, so code that uses it is not checked. The message names the file to add types in."
             }
           }
         },

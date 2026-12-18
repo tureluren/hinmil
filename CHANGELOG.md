@@ -3,6 +3,21 @@
 All notable changes to HinMil are listed here. The project follows
 [semantic versioning](https://semver.org/).
 
+## 0.4.3 — 2026-12-17
+
+### Added
+
+- **`hinmil.diagnostics.untypedImports`** (default `off`): reports an import
+  from a package without HM types (code 3006). Everything imported from such a
+  package is `Any`, so code that uses it is not checked; the message names the
+  `hm-types/` file to add types in. Works in the editor, in
+  `hinmil.config.json` and in the command-line checker.
+
+### Changed
+
+- The extension and the npm package are now described as "Type-checking
+  JavaScript with Haskell-like comments", like the README and the website.
+
 ## 0.4.2 — 2026-12-14
 
 ### Fixed

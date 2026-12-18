@@ -114,7 +114,8 @@ How it compares to the other ways of getting types into JavaScript:
 **Honest limitations:**
 
 - A package without HM annotations is `Any`, and `Any` fits everywhere. A
-  check is only as strict as the types it can see.
+  check is only as strict as the types it can see. An optional warning shows
+  you [which packages those are](#finding-untyped-packages).
 - Inference is strongest on functions and records. A method that only one
   built-in type has types an unannotated parameter (`amount.toFixed (2)`
   makes it a `Number`, `s.trim ()` a `String`), but a shared method or a
@@ -2487,6 +2488,7 @@ All of these take effect immediately (no reload): toggling them starts or stops 
 | `hinmil.diagnostics.annotationNarrowing` | `error` | Reserved: level for code 2009, which no check emits at the moment (an annotation narrower than the inferred union is reported as 1003, or allowed for a [lookup](#lookups-that-can-miss)). Kept so existing configurations stay valid |
 | `hinmil.diagnostics.missingSignatures` | `information` | Level for functions without an HM annotation |
 | `hinmil.diagnostics.missingVariableSignatures` | `off` | Level for variables without an HM annotation |
+| `hinmil.diagnostics.untypedImports` | `off` | Level for imports from a package without HM types (code 3006, see [Finding untyped packages](#finding-untyped-packages)) |
 | `hinmil.diagnostics.trustAnnotations` | `off` | Trust user annotations and suppress diagnostics inside trusted bodies — see levels below |
 | `hinmil.diagnostics.debounceMs` | `500` | Delay (ms) before publishing diagnostics after an edit. Only affects diagnostics — hover, completion and signature help respond immediately |
 | `hinmil.display.typeVariables` | `pretty` | Type-variable display: `pretty` (a, b, c) or `raw` (internal names) |
@@ -2533,6 +2535,34 @@ active on every level.
 | `"all-bodies"` | Above, plus suppress diagnostics inside **every** top-level binding (annotated or not). Only diagnostics outside binding bodies (e.g. top-level expression statements, missing-signature notices) remain. |
 
 Any unrecognized value falls back to `"off"` with a warning.
+
+#### Finding untyped packages
+
+A package without HM types is `Any`, and `Any` fits everywhere: code that uses
+it shows no errors, but it is not checked either. Turn on `untypedImports` to
+see where that happens:
+
+```jsonc
+// hinmil.config.json
+{
+  "settings": {
+    "diagnostics": { "untypedImports": "warning" }
+  }
+}
+```
+
+```javascript
+import { debounce } from "lodash";
+//                       ^^^^^^^^ No HinMil types for 'lodash': everything imported from it
+//                                is Any and is not checked. Add types in hm-types/lodash.hm
+```
+
+Each package is reported once per file, for `import`, `export … from` and
+`require`. Add a `.hm` file with the functions you use and the warning is gone;
+names your file leaves out are still `Any`. Packages that have types (their own,
+yours or built in), your own files and assets such as stylesheets are not
+reported. With `"error"` the [command-line checker](#command-line-checker) fails
+in CI on a package that has no types yet.
 
 ---
 
@@ -2633,6 +2663,7 @@ npm run typecheck:hm
 | **3003** | Module | Unresolved import |
 | **3004** | Module | Duplicate import |
 | **3005** | Module | Circular import |
+| **3006** | Module | Import from a package without HM types. Off by default, see [Finding untyped packages](#finding-untyped-packages) |
 | **4001** | Constraint | Unknown constraint name |
 | **4002** | Constraint | Constraint violation |
 | **4003** | Constraint | Invalid constraint definition |

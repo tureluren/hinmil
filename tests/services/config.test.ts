@@ -17,6 +17,7 @@ describe('config', () => {
     expect(defaultSettings.diagnostics.annotationNarrowing).toBe('error');
     expect(defaultSettings.diagnostics.missingSignatures).toBe('information');
     expect(defaultSettings.diagnostics.missingVariableSignatures).toBe('off');
+    expect(defaultSettings.diagnostics.untypedImports).toBe('off');
     expect(defaultSettings.hover.enabled).toBe(true);
     expect(defaultSettings.completion.enabled).toBe(true);
     expect(defaultSettings.completion.autoImports).toBe(true);

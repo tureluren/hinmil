@@ -50,6 +50,7 @@ export const HM_UNRESOLVED_TYPES_PATH    = 3002;
 export const HM_UNRESOLVED_IMPORT        = 3003;
 export const HM_DUPLICATE_IMPORT         = 3004;
 export const HM_CIRCULAR_IMPORT          = 3005;
+export const HM_UNTYPED_IMPORT           = 3006;
 
 // 4xxx — Constraint issues
 export const HM_UNKNOWN_CONSTRAINT       = 4001;
@@ -187,6 +188,7 @@ export function classifyDiagnosticCode(message: string): number {
 
   // Circular import
   if (message.startsWith('Circular import')) return HM_CIRCULAR_IMPORT;
+  if (message.startsWith('No HinMil types for ')) return HM_UNTYPED_IMPORT;
 
   // Constraint issues
   if (message.startsWith("Unknown constraint '")) return HM_UNKNOWN_CONSTRAINT;

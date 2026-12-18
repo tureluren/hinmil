@@ -1,8 +1,8 @@
 {
   "name": "hinmil",
-  "displayName": "HinMil — Hindley-Milner for JavaScript",
-  "version": "0.4.2",
-  "description": "Hindley-Milner type checking for plain JavaScript: type signatures in comments, no build step",
+  "displayName": "HinMil — Haskell-like types for JavaScript",
+  "version": "0.4.3",
+  "description": "Type-checking JavaScript with Haskell-like comments: errors while you type, no build step",
   "publisher": "hinmil",
   "icon": "images/icon.png",
   "engines": {
@@ -77,7 +77,7 @@
       }
     },
     "configuration": {
-      "title": "HinMil — Hindley-Milner for JavaScript",
+      "title": "HinMil — Haskell-like types for JavaScript",
       "properties": {
         "hinmil.enable": {
           "type": "boolean",
@@ -259,6 +259,26 @@
             "Report as errors."
           ],
           "description": "Non-function variable declarations that have no HM type annotation."
+        },
+        "hinmil.diagnostics.untypedImports": {
+          "type": "string",
+          "default": "off",
+          "order": 7,
+          "enum": [
+            "off",
+            "hint",
+            "information",
+            "warning",
+            "error"
+          ],
+          "enumDescriptions": [
+            "Don't report imports from packages without HM types.",
+            "Report as hints (faded text).",
+            "Report as informational messages.",
+            "Report as warnings.",
+            "Report as errors."
+          ],
+          "description": "Imports from a package without HM types: everything imported from it is Any, so code that uses it is not checked. The message names the file to add types in."
         },
         "hinmil.diagnostics.trustAnnotations": {
           "type": "string",

@@ -23,9 +23,9 @@ import type * as estree from '../estree';
 import { parseStrict } from '../parsing';
 import { TypeAnnotation, extractPrototypeMethod, extractAnnotations } from '../commentParser';
 import { getParentTypeName, isDataType } from '../registries/dataTypeRegistry';
-import { classifyDiagnosticCode, HM_MISSING_SIGNATURE, HM_DUPLICATE_IMPORT, HM_CIRCULAR_IMPORT } from './diagnosticCodes';
+import { classifyDiagnosticCode, HM_MISSING_SIGNATURE, HM_DUPLICATE_IMPORT, HM_CIRCULAR_IMPORT, HM_UNTYPED_IMPORT } from './diagnosticCodes';
 import { prototypeToHashName } from './hover';
-import { resolveImportSpecifier } from './files';
+import { conventionalStubRelPaths, isBareSpecifier, resolveImportSpecifier } from './files';
 
 // ---------------------------------------------------------------------------
 // Severity helpers
@@ -690,4 +690,64 @@ export function detectCircularImports(
     }
   }
   return diagnostics;
+}
+
+/** A non-JavaScript file inside a package (`pkg/theme.css`): nothing to type. */
+function isPackageAsset(specifier: string): boolean {
+  const subpath = specifier.split('/').slice(specifier.startsWith('@') ? 2 : 1).join('/');
+  return /\.(?:css|scss|sass|less|json|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|wasm)(?:[?#].*)?$/i.test(subpath);
+}
+
+/**
+ * Report every import of a package without HM types: its names are `Any`,
+ * which fits everywhere, so code that uses them is not really checked.
+ * Covers `import`, `export … from` and `require`, once per package path.
+ * An `import "pkg"` that binds no name is left alone.
+ *
+ * @param untypedImports  Specifiers that resolved to an untyped module.
+ * @param typesDir  The project's folder for type stubs, for the message.
+ */
+export function detectUntypedImports(
+  source: string,
+  textDocument: TextDocument,
+  untypedImports: ReadonlySet<string>,
+  severity: DiagnosticSeverity,
+  typesDir: string,
+): Diagnostic[] {
+  const found = new Map<string, estree.Node>();
+  const visit = (node: estree.Node | null | undefined): void => {
+    const literal = node as estree.Literal | null | undefined;
+    if (literal?.type !== 'Literal' || typeof literal.value !== 'string') return;
+    const specifier = literal.value;
+    if (!untypedImports.has(specifier) || !isBareSpecifier(specifier) || isPackageAsset(specifier)) return;
+    const seen = found.get(specifier);
+    if (!seen || literal.start < seen.start) found.set(specifier, literal);
+  };
+
+  try {
+    walk.simple(parseStrict(source), {
+      ImportDeclaration(node: estree.ImportDeclaration): void {
+        if (node.specifiers.length > 0) visit(node.source);
+      },
+      ExportNamedDeclaration(node: estree.ExportNamedDeclaration): void { visit(node.source); },
+      ExportAllDeclaration(node: estree.ExportAllDeclaration): void { visit(node.source); },
+      CallExpression(node: estree.CallExpression): void {
+        const callee = node.callee as estree.Identifier;
+        if (callee.type === 'Identifier' && callee.name === 'require') visit(node.arguments[0] as estree.Node);
+      },
+    });
+  } catch {
+    return []; // Half-typed code: the parse error is handled elsewhere.
+  }
+
+  return [...found].map(([specifier, node]) => {
+    const stub = [typesDir.replace(/\/+$/, ''), ...conventionalStubRelPaths(specifier)[0].split(/[\\/]/)].join('/');
+    return {
+      severity,
+      range: { start: textDocument.positionAt(node.start), end: textDocument.positionAt(node.end) },
+      message: `No HinMil types for '${specifier}': everything imported from it is Any and is not checked. Add types in ${stub}`,
+      source: 'hinmil',
+      code: HM_UNTYPED_IMPORT,
+    };
+  });
 }

@@ -98,6 +98,8 @@ export interface HinMilSettings {
     missingSignatures: DiagnosticLevel;
     /** Non-function variables without an HM annotation (6001). */
     missingVariableSignatures: DiagnosticLevel;
+    /** Imports from a package without HM types, whose names are `Any` (3006). */
+    untypedImports: DiagnosticLevel;
   };
   hover: {
     enabled: boolean;
@@ -299,6 +301,7 @@ export const defaultSettings: HinMilSettings = {
     annotationNarrowing: 'error',
     missingSignatures: 'information',
     missingVariableSignatures: 'off',
+    untypedImports: 'off',
   },
   hover: {
     enabled: true,
@@ -394,6 +397,7 @@ function applySettingsLayer(s: HinMilSettings, layer: Record<string, unknown>, w
         case 'annotationNarrowing':
         case 'missingSignatures':
         case 'missingVariableSignatures':
+        case 'untypedImports':
           s.diagnostics[k] = pickEnum(v, s.diagnostics[k], DIAGNOSTIC_LEVELS, `diagnostics.${k}`, warn); break;
         default:
           warn(`[hinmil] Unknown settings key 'diagnostics.${k}'; ignoring.`);

@@ -185,6 +185,8 @@ export class InferenceEngine implements DiagnosticSink, TypeResolutionContext, N
    *  variables — the record under construction IS the receiver. */
   enclosingAnnotatedReturns: Type[] = [];
   /** @internal */ importResolver: ImportResolver | null = null;
+  /** @internal Specifiers the resolver answered with `UNTYPED_MODULE`. */
+  untypedImports = new Set<string>();
   /** @internal */ typeDirectiveResolver: TypeDirectiveResolver | null = null;
   /** @internal */ importTypeAliasResolver: ImportTypeAliasResolver | null = null;
   /** @internal Names explicitly exported via `export`, `module.exports`, or `exports.X`. */
@@ -485,7 +487,15 @@ export class InferenceEngine implements DiagnosticSink, TypeResolutionContext, N
     this.rigidRowIds = new Set();
     this.skolemOrigins = new Map();
     this.enclosingAnnotatedReturns = [];
-    this.importResolver = importResolver ?? null;
+    const untypedImports = new Set<string>();
+    this.untypedImports = untypedImports;
+    this.importResolver = importResolver
+      ? (specifier) => {
+        const resolved = importResolver(specifier);
+        if (resolved === UNTYPED_MODULE) untypedImports.add(specifier);
+        return resolved;
+      }
+      : null;
     this.typeDirectiveResolver = typeDirectiveResolver ?? null;
     this.importTypeAliasResolver = importTypeAliasResolver ?? null;
     this.exportedNames = new Set();

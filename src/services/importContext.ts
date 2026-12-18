@@ -361,7 +361,7 @@ export class ImportInferenceContext {
   /** Per-package `.hm` path overrides keyed by bare package name. */
   private packageOverrides: Record<string, string> = {};
   /** Project-relative directory checked for `<typesDir>/<pkgName>.hm` stubs. */
-  private typesDir: string = 'hm-types';
+  typesDir: string = 'hm-types';
   /** Project globals source (e.g. content of `globals.hm`).  Cached so the
    *  globals-level `// ::types <specifier>` directives can be resolved at
    *  any time without re-reading the file.  Set via {@link setProjectConfig}. */

@@ -154,6 +154,7 @@ export function buildResult(engine: InferenceEngine, opts: {
     callSiteOverloadIndex: engine.callSiteOverloadIndex,
     unboundIdentifiers: engine.unboundIdentifiers,
     topLevelBindings: opts.topLevelBindings,
+    untypedImports: engine.untypedImports,
     dataVariantNames: getVariantNames(),
     unconstrainedPropAccesses: engine.unconstrainedPropAccesses,
     importedConstructors: engine.importedConstructors,

@@ -226,6 +226,7 @@ describe('package.json configuration schema sync', () => {
     const levelKeys: Array<keyof HinMilSettings['diagnostics']> = [
       'typeErrors', 'unknownPropertyAccess', 'missingRecordFields',
       'annotationNarrowing', 'missingSignatures', 'missingVariableSignatures',
+      'untypedImports',
     ];
     for (const field of levelKeys) {
       const prop = properties[`hinmil.diagnostics.${field}`];
@@ -315,6 +316,7 @@ describe('config JSON schema sync', () => {
     const levelKeys: Array<keyof HinMilSettings['diagnostics']> = [
       'typeErrors', 'unknownPropertyAccess', 'missingRecordFields',
       'annotationNarrowing', 'missingSignatures', 'missingVariableSignatures',
+      'untypedImports',
     ];
     const diag = settingsDef.properties!.diagnostics.properties!;
     for (const field of levelKeys) {
