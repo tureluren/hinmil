@@ -43,7 +43,7 @@ traded away on purpose.
   - [Gradual corners: `Any`, wildcards and auto-union](#gradual-corners-any-wildcards-and-auto-union)
   - [Rigid annotations and scoped type variables](#rigid-annotations-and-scoped-type-variables)
   - [Literal types](#literal-types)
-  - [Type-level functions: `Picked`, `Merge`, `Awaited`](#type-level-functions-picked-merge-awaited)
+  - [Type-level functions: `Picked`, `Merge`, `Partial`, `Awaited`](#type-level-functions-picked-merge-partial-awaited)
   - [Higher-kinded types without kind inference](#higher-kinded-types-without-kind-inference)
   - [Top-level hoisting](#top-level-hoisting)
   - [Types across modules](#types-across-modules)
@@ -509,17 +509,20 @@ and a `const` bound to a literal, or a ternary of literals, keeps the
 literal. Numeric literal types (`2 -> …`) exist for arity-by-value APIs;
 in an overload set the literal branch wins over a `Number` branch.
 
-### Type-level functions: `Picked`, `Merge`, `Awaited`
+### Type-level functions: `Picked`, `Merge`, `Partial`, `Awaited`
 
-HM types are inert data; HinMil has three type constructors that *compute*
-after a call, each reduced once the arguments are known:
+HM types are inert data; HinMil has a few type constructors that *compute*.
+The first, second and last are reduced after a call, once the arguments are
+known; `Partial` is resolved where it is written:
 
 - **`Picked Row Selectors`** projects a row record onto the selected fields
   (query builders: `Table ["id", "name"]` gives `{ id, name }`), following
   nested relations through the element type's instance-callable signature.
 - **`Merge a b`** is the result of a record spread (`{ ...a, ...b }`,
   `Object.assign`): the right-hand fields win; dictionaries merge their
-  value types.
+  value types. With a named record it is also resolved where it is written:
+  `{ ...BaseProps, tone :: String }`.
+- **`Partial Row`** is the record `Row` with every field `| Undefined`.
 - **`Awaited b`** unwraps a returned promise (`Promise#then` returns
   `Promise e (Awaited b)`), so `then (x => fetchNext (x))` is not a promise
   of a promise.

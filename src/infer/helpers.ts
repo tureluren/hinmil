@@ -111,6 +111,8 @@ export function computeRestType(
     for (const p of properties) {
       if (p.type === 'Property' && p.key?.type === 'Identifier') {
         destructuredKeys.add(p.key.name as string);
+      } else if (p.type === 'Property' && p.key?.type === 'Literal' && typeof p.key.value === 'string') {
+        destructuredKeys.add(p.key.value);
       }
     }
     const restFields: Record<string, Type> = {};

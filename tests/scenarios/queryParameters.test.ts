@@ -30,7 +30,7 @@ function lintIn(root: string, name: string, body: string): string[] {
   fs.mkdirSync(path.join(root, 'src'), { recursive: true });
   fs.writeFileSync(path.join(root, rel), body);
   let stdout = '';
-  runCli([rel], { cwd: root, stdout: (t) => { stdout += t; }, stderr: () => {} });
+  runCli([rel, '--format', 'compact'], { cwd: root, stdout: (t) => { stdout += t; }, stderr: () => {} });
   return stdout.split('\n')
     .filter((l) => / (error|warning) /.test(l))
     .map((l) => l.replace(/^\S+?:(\d+):\d+ (error|warning) /, '$1 '));
@@ -114,7 +114,7 @@ export const s = takeX ({ x: 1, y: 2 });
       expect.stringMatching(/^6 HM1010 /),
     ]);
     let stdout = '';
-    runCli(['src/excessWarning.js'], { cwd: root, stdout: (t) => { stdout += t; }, stderr: () => {} });
+    runCli(['src/excessWarning.js', '--format', 'compact'], { cwd: root, stdout: (t) => { stdout += t; }, stderr: () => {} });
     expect(stdout).toMatch(/ warning HM1010 /);
   });
 });

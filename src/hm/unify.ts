@@ -911,6 +911,12 @@ function unifyCore(t1: Type, t2: Type, _depth = 0): Substitution {
       if (full > 0 && applied.args.length === full) return new Substitution();
     }
 
+    // `() => undefined` where `() -> ()` is asked: a function that returns
+    // nothing returns undefined.
+    if ((t1.name === 'Void' && t2.name === 'Undefined') || (t1.name === 'Undefined' && t2.name === 'Void')) {
+      return new Substitution();
+    }
+
     // Normal case: both are concrete constructors
     if (t1.name !== t2.name || t1.args.length !== t2.args.length) {
       // Spread-tuple unification: Tuple(a, b, ...) can unify with Tuple(X, Y, Z)

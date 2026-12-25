@@ -26,6 +26,7 @@ import {
   flattenCurriedType,
   T_ERROR,
   T_UNION,
+  T_ARRAY,
   T_TUPLE,
   tUndefined,
   isAnyType,
@@ -232,9 +233,37 @@ function checkObjectLiteralFields(engine: InferenceEngine, node: AstNode, argTyp
       ? (key as unknown as estree.Identifier).name
       : key.type === 'Literal' ? String((key as unknown as estree.Literal).value) : null;
     if (name === null || !(name in param.fields) || !(name in arg.fields)) continue;
+    // A list of texts is typed `[String]`; what stands in it decides.
+    const listed = listedTexts(prop.value as AstNode);
+    const choices = listed.length > 0 ? elementChoices(engine, param.fields[name]) : [];
+    if (choices.length > 0) {
+      for (const text of listed) {
+        const value = String((text as unknown as estree.Literal).value);
+        if (!choices.includes(value)) engine.addDiag(literalChoiceMessage(value, choices), text);
+      }
+      continue;
+    }
     const outside = argumentOutsideParameter(engine, arg.fields[name], param.fields[name]);
     if (outside) engine.addDiag(outside.replace('Type mismatch:', `Type mismatch in field '${name}':`), prop.value as AstNode);
   }
+}
+
+/** The elements of a list that is written out with only texts, else none. */
+function listedTexts(node: AstNode): AstNode[] {
+  if (node.type !== 'ArrayExpression') return [];
+  const elements = (node as unknown as estree.ArrayExpression).elements as Array<AstNode | null>;
+  return elements.every(e => e?.type === 'Literal' && typeof (e as unknown as estree.Literal).value === 'string')
+    ? elements as AstNode[] : [];
+}
+
+/** The texts that a list may hold (`["win" | "loss"]`), none when it may hold others too. */
+function elementChoices(engine: InferenceEngine, slot: Type): string[] {
+  const lists = membersOf(engine, slot).filter(m => m.tag !== 'TCon' || (m.name !== 'Undefined' && m.name !== 'Null'));
+  const list = lists.length === 1 ? lists[0] : null;
+  if (!list || list.tag !== 'TCon' || list.name !== T_ARRAY || list.args.length !== 1) return [];
+  const members = membersOf(engine, list.args[0]);
+  return members.every(m => m.tag === 'TLabel' && m.kind === 'lit')
+    ? members.map(m => (m as Type & { tag: 'TLabel'; value: string }).value) : [];
 }
 
 /** The members of a type: the members of a (nested) union, or the type. */
@@ -539,6 +568,8 @@ function findMissingRecordFields(engine: InferenceEngine, argType: Type, paramTy
   };
   const paramCands = stripOptional(paramType);
   const argCands = stripOptional(argType);
+  // `PitchPlayer | PitchShot`: fitting one of the records is enough.
+  let gap: string | null = null;
   for (const p of paramCands) {
     const pExp = engine.maybeExpandAlias(p);
     // An open parameter (`{ name :: String, ...r }`) accepts extra fields,
@@ -570,10 +601,12 @@ function findMissingRecordFields(engine: InferenceEngine, argType: Type, paramTy
     }
     if (!anySatisfies && firstMissing) {
       const fields = firstMissing.fields.map(k => `'${k}'`).join(', ');
-      return `Missing required field${firstMissing.fields.length > 1 ? 's' : ''} ${fields} on argument; expected '${typeToString(firstMissing.param)}'`;
+      gap ??= `Missing required field${firstMissing.fields.length > 1 ? 's' : ''} ${fields} on argument; expected '${typeToString(firstMissing.param)}'`;
+    } else {
+      return null;
     }
   }
-  return null;
+  return gap;
 }
 
 /** Bind every free TVar reachable from the given types to the `$error`

@@ -79,7 +79,9 @@ function splitBareSpecifier(specifier: string): [string, string] {
 /**
  * Resolve a value from package.json `exports`/`imports` conditional map.
  * Recursively walks nested condition objects, picking the first key matching
- * one of: `types`, `import`, `require`, `node`, `default`.
+ * one of: `types`, `import`, `require`, `node`, `default`.  A TypeScript
+ * declaration file holds no HM signatures, so the JavaScript it describes
+ * goes first; it is the answer only when there is nothing else.
  * Returns the relative target string, or null if no condition matches.
  */
 function resolveExportsConditions(value: unknown): string | null {
@@ -94,13 +96,16 @@ function resolveExportsConditions(value: unknown): string | null {
   }
   const obj = value as Record<string, unknown>;
   const conditionPriority = ['types', 'import', 'require', 'node', 'default'];
+  let declarationFile: string | null = null;
   for (const cond of conditionPriority) {
     if (cond in obj) {
       const r = resolveExportsConditions(obj[cond]);
-      if (r) return r;
+      if (!r) continue;
+      if (!/\.d\.[cm]?ts$/.test(r)) return r;
+      declarationFile ??= r;
     }
   }
-  return null;
+  return declarationFile;
 }
 
 /**
@@ -988,7 +993,7 @@ export function loadHmFile(filePath: string, logger: Logger = NOOP_LOGGER): Map<
  * alongside each alias is the ordered list of free type-variable names
  * appearing in the alias body — needed for polymorphic alias expansion.
  */
-export function parseHmTypeAliases(source: string, opts: { wrap?: boolean } = {}): {
+export function parseHmTypeAliases(source: string, opts: { wrap?: boolean; functionTypes?: boolean } = {}): {
   aliases: Map<string, Type>;
   aliasVars: Map<string, string[]>;
   constructors: Map<string, Scheme>;
@@ -1017,12 +1022,15 @@ export function parseHmTypeAliases(source: string, opts: { wrap?: boolean } = {}
   // type alias — so we filter those too.  Otherwise references to
   // `Table` in another sidecar's signatures would expand to a union of
   // function types and lose access to the registered `Table#...` methods.
+  //
+  // `functionTypes`: a globals file holds types and no values, so there
+  // `LinkComponent :: LinkProps -> ReactElement` is the name of a type.
   const isFunctionalUnion = (t: Type): boolean =>
     t.tag === 'TCon' && t.name === T_UNION
       && t.args.length > 0 && t.args.every(a => a.tag === 'TFun');
   const aliases = new Map<string, Type>();
   for (const [name, type] of allAliases) {
-    if (type.tag === 'TFun') continue;
+    if (type.tag === 'TFun' && !opts.functionTypes) continue;
     if (isFunctionalUnion(type)) continue;
     aliases.set(name, type);
   }
@@ -1038,6 +1046,7 @@ export function parseHmTypeAliases(source: string, opts: { wrap?: boolean } = {}
     if (!ann.scheme) continue;
     if (name.includes('#') || name.includes('.')) continue;
     if (!/^[A-Z]/.test(name)) continue;
+    if (aliases.has(name)) continue;
     const t = ann.scheme.type;
     const isCallable = t.tag === 'TFun'
       || (t.tag === 'TCon' && t.name === T_UNION
@@ -1055,6 +1064,47 @@ export function parseHmTypeAliases(source: string, opts: { wrap?: boolean } = {}
   const instanceCallables = extractInstanceCallables(wrapped);
   const aliasExtensions = extractAliasExtensions(wrapped);
   return { aliases, aliasVars, constructors, instanceCallables, aliasExtensions };
+}
+
+/** The free-standing type names of a JavaScript module, as `// Name :: …`. */
+function standaloneTypeAnnotations(source: string): Map<string, import('../commentParser').TypeAnnotation> {
+  const standalone = new Map<string, import('../commentParser').TypeAnnotation>();
+  for (const [name, ann] of buildAnnotationMap(source)) {
+    if (!ann.scheme || ann.nodeStart !== undefined) continue;
+    if (name.includes('#') || name.includes('.')) continue;
+    if (!/^[A-Z]/.test(name)) continue;
+    standalone.set(name, ann);
+  }
+  return standalone;
+}
+
+/** The modules of a package that `entryPath` reaches without leaving it. */
+export function packageModulePaths(entryPath: string): string[] {
+  const root = inlinePkgRoot(entryPath);
+  const queue = [path.resolve(entryPath)];
+  const seen = new Set<string>();
+  while (root && queue.length > 0 && seen.size < INLINE_PACKAGE_MAX_FILES) {
+    const file = queue.shift()!;
+    if (seen.has(file)) continue;
+    seen.add(file);
+    let source: string;
+    try { source = fs.readFileSync(file, 'utf-8'); } catch { continue; }
+    for (const spec of [...extractAllModuleSpecifiers(source), ...extractTypeDirectives(source)]) {
+      if (!spec.startsWith('.')) continue;
+      const next = resolveWithExtensions(path.resolve(path.dirname(file), spec));
+      if (next && path.resolve(next).startsWith(root + path.sep) && JS_MODULE.test(next)) queue.push(path.resolve(next));
+    }
+  }
+  return [...seen];
+}
+
+const JS_MODULE = /\.(?:[cm]?js|jsx)$/;
+
+/** The type names of a JavaScript module as the text of a globals file. */
+export function jsTypeNamesAsGlobals(source: string): string {
+  return [...standaloneTypeAnnotations(source)]
+    .map(([name, ann]) => `// ${name} :: ${ann.raw.replace(/\s*\n\s*/g, ' ')}`)
+    .join('\n\n');
 }
 
 /**
@@ -1075,13 +1125,7 @@ export function parseHmTypeAliases(source: string, opts: { wrap?: boolean } = {}
 export function parseJsTypeAliases(source: string): ReturnType<typeof parseHmTypeAliases> {
   const { extractAliasExtensions } = require('../commentParser') as typeof import('../commentParser');
   const { buildTypeAliases, buildTypeAliasVars } = require('../infer/annotations') as typeof import('../infer/annotations');
-  const standalone = new Map<string, import('../commentParser').TypeAnnotation>();
-  for (const [name, ann] of buildAnnotationMap(source)) {
-    if (!ann.scheme || ann.nodeStart !== undefined) continue;
-    if (name.includes('#') || name.includes('.')) continue;
-    if (!/^[A-Z]/.test(name)) continue;
-    standalone.set(name, ann);
-  }
+  const standalone = standaloneTypeAnnotations(source);
   const aliases = standalone.size > 0
     ? buildTypeAliases(standalone)
     : new Map<string, import('../hm/types').Type>();

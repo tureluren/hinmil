@@ -12,4 +12,5 @@ writeFileSync :: (String, String, String) -> ()
 mkdirSync :: String -> ()
 mkdirSync :: (String, { recursive :: Boolean }) -> ()
 readdirSync :: String -> [String]
+readdirSync :: (String, { recursive :: Boolean }) -> [String]
 rmSync :: (String, { recursive :: Boolean, force :: Boolean }) -> ()

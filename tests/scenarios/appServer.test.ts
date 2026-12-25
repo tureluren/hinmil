@@ -27,7 +27,7 @@ function copyTree(from: string, to: string): void {
 
 function lint(...inputs: string[]): { code: number; lines: string[] } {
   let stdout = '';
-  const code = runCli([...inputs, '--project', '..'], {
+  const code = runCli([...inputs, '--project', '..', '--format', 'compact'], {
     cwd: SERVER,
     stdout: (t) => { stdout += t; },
     stderr: () => {},

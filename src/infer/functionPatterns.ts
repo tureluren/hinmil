@@ -56,10 +56,13 @@ import {
   tUndefined,
   isSpread,
   isTuple,
+  T_ARRAY,
   flattenCurriedType,
   parseKvName,
   typeToString,
   T_TUPLE,
+  isUnion,
+  tUnion,
   T_UNION,
   T_SPREAD_ARRAY,
 } from '../hm/types';
@@ -1063,6 +1066,54 @@ export function trySpreadChainCalleePeel(
 }
 
 /**
+ * A function without parameters, by name, where an OPTIONAL callback with
+ * parameters is asked: `<Button onClick={close} />` with `close :: () -> ()`
+ * and `onClick :: (Event -> ()) | Undefined`.  Returns the type that the slot
+ * may see: the parameters of the expected callback, the own result.
+ */
+function ignoringArguments(engine: InferenceEngine, actual: Type, expected: Type): Type {
+  const type = engine.subst.apply(actual);
+  if (isUnion(type)) {
+    const members = type.args.map(m => ignoringArguments(engine, m, expected));
+    return members.some((m, i) => m !== type.args[i]) ? tUnion(members) : actual;
+  }
+  if (type.tag !== 'TFun' || !isVoidParam(type.param)) return actual;
+  const slot = engine.maybeExpandAlias(engine.subst.apply(expected));
+  const callbacks = (isUnion(slot) ? slot.args : [slot]).map(m => engine.maybeExpandAlias(m)).filter(m => m.tag === 'TFun');
+  if (callbacks.length !== 1 || callbacks[0].tag !== 'TFun' || isVoidParam(callbacks[0].param)) return actual;
+  return tFun(callbacks[0].param, type.result);
+}
+
+const isArray = (t: Type): boolean => t.tag === 'TCon' && t.name === T_ARRAY && t.args.length === 1;
+
+/** The same inside an object literal or a list of them, and so for JSX
+ *  attributes: `columns={[{ key, render: () => "x" }]}`. */
+export function recordIgnoringArguments(engine: InferenceEngine, actual: Type, expected: Type): Type {
+  const given = engine.subst.apply(actual);
+  if (given.tag !== 'TRecord' && !isArray(given)) return ignoringArguments(engine, actual, expected);
+  const slot = engine.maybeExpandAlias(engine.subst.apply(expected));
+  const candidates = (isUnion(slot) ? slot.args.map(m => engine.maybeExpandAlias(m)) : [slot])
+    .filter(m => (given.tag === 'TRecord' ? m.tag === 'TRecord' : isArray(m)));
+  // Several shapes to choose from: leave the choice to unification.
+  if (candidates.length !== 1) return actual;
+  const asked = candidates[0];
+  if (given.tag === 'TRecord' && asked.tag === 'TRecord') {
+    const fields: Record<string, Type> = {};
+    let changed = false;
+    for (const [key, type] of Object.entries(given.fields)) {
+      fields[key] = asked.fields[key] ? recordIgnoringArguments(engine, type, asked.fields[key]) : type;
+      if (fields[key] !== type) changed = true;
+    }
+    return changed ? { ...given, fields } : actual;
+  }
+  if (given.tag !== 'TCon' || asked.tag !== 'TCon') return actual;
+  const element = engine.subst.apply(given.args[0]);
+  const members = isUnion(element) ? element.args : [element];
+  const adapted = members.map(m => recordIgnoringArguments(engine, m, asked.args[0]));
+  return adapted.some((m, i) => m !== members[i]) ? tArray(adapted.length === 1 ? adapted[0] : tUnion(adapted)) : actual;
+}
+
+/**
  * JS allows ignoring extra callback arguments (e.g. `[1,2].map(String)` works
  * even though `map` passes `(element, index, array)`).  When the expected slot
  * is a multi-arg Tuple function and the actual arg is a function with fewer
@@ -1166,7 +1217,7 @@ export function adaptCallbackArity(engine: InferenceEngine, argType: Type, argSl
       return;
     }
     // Pass the raw argSlot (TVar) so auto-union can trace the chain
-    engine.unifyArgWithDiagnostic(argType, argSlot, argNode);
+    engine.unifyArgWithDiagnostic(recordIgnoringArguments(engine, argType, argSlot), argSlot, argNode);
   }
 
 /**

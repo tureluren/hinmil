@@ -19,7 +19,7 @@ function lint(name: string, source: string): string[] {
   fs.mkdirSync(path.join(ROOT, 'src'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'src', `${name}.js`), source);
   let stdout = '';
-  runCli([`src/${name}.js`, '--project', '.'], {
+  runCli([`src/${name}.js`, '--project', '.', '--format', 'compact'], {
     cwd: ROOT,
     stdout: (t) => { stdout += t; },
     stderr: () => {},

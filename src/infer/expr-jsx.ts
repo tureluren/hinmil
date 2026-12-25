@@ -24,10 +24,11 @@
 // ============================================================================
 
 import type * as estree from '../estree';
-import { Type, tCon, tString, AstNode, isTuple } from '../hm/types';
+import { Type, tCon, tString, AstNode, isTuple, isUnion, T_STRING } from '../hm/types';
 import { instantiate } from '../hm/env';
 import { TypeEnv } from '../hm/env';
 import { inferExpression } from './expressions';
+import { removeNullUndefined } from './narrowing';
 import { getIntrinsicAttrType, REACT_SPECIAL_ATTRS } from './jsx-dom';
 import type { InferenceEngine } from './index';
 
@@ -141,7 +142,12 @@ function checkAttrAgainst(
   const valueExpr = attrValueToExpression(attr);
   const valueType = inferExpression(engine, valueExpr, env);
   if (!declared) return;
-  engine.unifyWithDiagnostic(valueType, declared, valueExpr);
+  // React leaves out an attribute that is undefined or null, so an optional
+  // prop may be passed on as it is (`<svg height={height}>`).
+  const given = engine.subst.apply(valueType);
+  const present = removeNullUndefined(given);
+  const isMissing = present.tag === 'TCon' && (present.name === 'Undefined' || present.name === 'Null');
+  if (!isMissing) engine.unifyWithDiagnostic(present, declared, valueExpr);
   engine.recordNodeType(attr.name, declared);
 }
 
@@ -241,6 +247,17 @@ function componentTakesNoProps(engine: InferenceEngine, callee: estree.Expressio
   return (p.tag === 'TCon' && p.name === 'Void' && p.args.length === 0) || (isTuple(p) && p.args.length === 0);
 }
 
+/** Does the component name hold the name of a DOM tag?  `as: Tag = 'div'` with
+ *  `as :: 'div' | 'section' | Undefined`, or any `String`. */
+function holdsTagName(engine: InferenceEngine, name: estree.JSXOpeningElement['name'], env: TypeEnv): boolean {
+  if (name.type !== 'JSXIdentifier') return false;
+  const scheme = env.lookup(name.name);
+  if (!scheme) return false;
+  const type = engine.subst.apply(scheme.type);
+  const members = isUnion(type) ? type.args : [type];
+  return members.every(m => (m.tag === 'TLabel' && m.kind === 'lit') || (m.tag === 'TCon' && m.name === T_STRING));
+}
+
 /**
  * Infer a JSX element.
  *
@@ -252,12 +269,13 @@ export function inferJSXElement(engine: InferenceEngine, node: estree.JSXElement
   const opening = node.openingElement;
   const childExprs = childrenToExpressions(node.children);
 
-  if (isIntrinsicTag(opening.name)) {
+  const isDynamicTag = !isIntrinsicTag(opening.name) && holdsTagName(engine, opening.name, env);
+  if (isIntrinsicTag(opening.name) || isDynamicTag) {
     // Host element: infer attribute values / spreads / children.  Attribute
     // names known in the DOM catalogue (className, style, onClick, …) have
     // their values checked against the declared type; unknown names
     // (data-*, aria-*, exotic SVG) stay unchecked by design.
-    const tag = opening.name.type === 'JSXIdentifier' ? opening.name.name : '';
+    const tag = opening.name.type === 'JSXIdentifier' && !isDynamicTag ? opening.name.name : '';
     for (const attr of opening.attributes) {
       if (attr.type === 'JSXSpreadAttribute') {
         inferExpression(engine, attr.argument, env);

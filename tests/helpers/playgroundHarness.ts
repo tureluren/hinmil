@@ -73,7 +73,9 @@ export class PlaygroundWorker {
       // rest (registrations, progress) a plain acknowledgement.
       const result = msg.method === 'workspace/configuration' ? msg.params.items.map(() => ({})) : null;
       this.toServer({ jsonrpc: '2.0', id: msg.id, result });
-    } else if (msg.method === 'textDocument/publishDiagnostics' && msg.params.uri === PLAYGROUND_URI) {
+    } else if (msg.method === 'textDocument/publishDiagnostics' && msg.params.uri === PLAYGROUND_URI && msg.params.version === this.version) {
+      // Only the answer to the latest text: the server may check the previous
+      // example once more (its settings arrive late) after this one was sent.
       const waiters = this.diagnosticsWaiters;
       this.diagnosticsWaiters = [];
       for (const w of waiters) w(msg.params);

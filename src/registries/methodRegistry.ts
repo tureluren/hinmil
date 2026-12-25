@@ -142,6 +142,18 @@ function nullaryMethod(type: Type, sig: string): MethodEntry {
  * `typeAcceptsUndefined`), so both the short and the full call shape
  * type-check (same pattern already used by `slice` and `Promise#then`).
  */
+/** `String#replace`: a match becomes a text, or what a function makes of the
+ *  match; what it also gets (the groups, the position) is left free. */
+function replacing(): Type {
+  const found = tUnion([tCon('RegExp'), tString]);
+  const others = Array.from({ length: 9 }, () => tAnyType);
+  return tUnion([
+    tFun(tTuple([found, tString]), tString),
+    tFun(tTuple([found, tFun(tString, tString)]), tString),
+    tFun(tTuple([found, tFun({ ...tTuple([tString, ...others]), optionalFrom: 1 } as Type, tString)]), tString),
+  ], { overloadSet: true });
+}
+
 function opt(t: Type): Type {
   return tCon(T_UNION, [t, tUndefined]);
 }
@@ -447,12 +459,12 @@ const stringMethods: Record<string, MethodEntry> = {
     factory: () => tFun(tTuple([tString, opt(tNumber)]), tBool),
   },
   replace: {
-    signature: '(RegExp | String, String) -> String',
-    factory: () => tFun(tTuple([tCon(T_UNION, [tCon('RegExp'), tString]), tString]), tString),
+    signature: '(RegExp | String, String | (String -> String)) -> String',
+    factory: replacing,
   },
   replaceAll: {
-    signature: '(RegExp | String, String) -> String',
-    factory: () => tFun(tTuple([tCon(T_UNION, [tCon('RegExp'), tString]), tString]), tString),
+    signature: '(RegExp | String, String | (String -> String)) -> String',
+    factory: replacing,
   },
   concat: fn(tString, tString, 'String -> String'),
   at: fn(tNumber, tString, 'Number -> String'),
@@ -476,7 +488,10 @@ const stringMethods: Record<string, MethodEntry> = {
   search: fn(tCon('RegExp'), tNumber, 'RegExp -> Number'),
   codePointAt: fn(tNumber, tNumber, 'Number -> Number'),
   charCodeAt: fn(tNumber, tNumber, 'Number -> Number'),
-  localeCompare: fn(tString, tNumber, 'String -> Number'),
+  localeCompare: {
+    signature: '(String, (String | [String] | Undefined), (Object | Undefined)) -> Number',
+    factory: () => tFun(tTuple([tString, opt(tUnion([tString, tArray(tString)])), opt(tCon('Object'))]), tNumber),
+  },
   substring: {
     signature: '(Number, Number | Undefined) -> String',
     factory: () => tFun(
@@ -948,8 +963,9 @@ const objectMethods: Record<string, MethodEntry> = {
     isStatic: true,
   },
   entries: {
-    signature: 'a -> [[b]]',
-    factory: () => tFun(tVar('a'), tArray(tArray(tVar('b')))),
+    // A pair, not a list: comparing the key with a text says nothing about the value.
+    signature: 'a -> [[String, b]]',
+    factory: () => tFun(tVar('a'), tArray(tCon(T_SPREAD_ARRAY, [tString, tVar('b')]))),
     isStatic: true,
   },
   fromEntries: {

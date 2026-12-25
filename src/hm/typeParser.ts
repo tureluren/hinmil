@@ -1176,6 +1176,9 @@ class TypeParser {
     // Collect ALL spread (`...x`) row variables; if more than one we lower
     // to `Merge` (see Plan v6.3 Phase A).
     const rests: (TVar | TRow)[] = [];
+    // `...BaseProps`: the fields of a named record.  Which fields those are is
+    // only known once the alias is, so `expandAliases` joins them.
+    const named: Type[] = [];
 
     const buildSingleRecord = (rest?: TVar | TRow): Type => {
       const out = rest ? tOpenRecord(fields, rest) : tRecord(fields);
@@ -1184,6 +1187,11 @@ class TypeParser {
     };
 
     const finish = (): Type => {
+      if (named.length > 0) {
+        // The own fields come last: they win from those of the named record.
+        const own = Object.keys(fields).length > 0 || labelFields.length > 0 || rests.length > 0;
+        return tCon(T_MERGE, [...named, ...(own ? [buildSingleRecord(rests[0])] : []), ...rests.slice(1)]);
+      }
       if (rests.length <= 1) {
         // A literal `{}` in an annotation is a strict, closed, exactly-empty
         // object: tag it so unification refuses to absorb surplus fields.
@@ -1212,6 +1220,12 @@ class TypeParser {
     // Parse comma-separated entries: each entry is a field, a bracket-form
     // field, or a `...rowvar` spread.  Multiple spreads are allowed.
     const parseEntry = (): void => {
+      const spread = this.tokens[this.pos + 1];
+      if (this.peek().kind === 'ELLIPSIS' && spread?.kind === 'IDENT' && UPPERCASE_RE.test(spread.value)) {
+        this.advance(); // consume ...
+        named.push(this.parseType());
+        return;
+      }
       if (this.peek().kind === 'ELLIPSIS') {
         rests.push(this.parseRowVar());
         return;
@@ -1297,7 +1311,10 @@ class TypeParser {
       return;
     }
 
-    const keyTok = this.expect('IDENT');
+    // `name :: type`, or a quoted name that is no identifier: `"aria-label" :: type`
+    const quoted = this.peek().kind === 'STRING';
+    const keyTok = quoted ? this.advance() : this.expect('IDENT');
+    const key = quoted ? keyTok.value.slice(1, -1) : keyTok.value;
     this.expect('COLON');
     if (this.peek().kind !== 'COLON') {
       throw new TypeParseError(
@@ -1306,7 +1323,7 @@ class TypeParser {
     }
     this.advance(); // consume second ':'
     const valueType = this.parseType();
-    fields[keyTok.value] = valueType;
+    fields[key] = valueType;
   }
 }
 

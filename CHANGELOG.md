@@ -3,10 +3,73 @@
 All notable changes to HinMil are listed here. The project follows
 [semantic versioning](https://semver.org/).
 
-## Unreleased
+## 0.5.0 — 2026-12-25
+
+### Added
+
+- Hover shows the comment above a declaration below its type, also for names
+  imported from another file. The signature is left out of that text, and JSDoc
+  tags are formatted. While VS Code's built-in JavaScript extension is active,
+  JSDoc blocks are left to its own hover; see the setting
+  `hinmil.hover.documentation` (`auto`, `always`, `off`).
+- **Shared props in record types.** A record type takes over the fields of a
+  named one with `{ ...BaseProps, tone :: String }`; its own fields win. The
+  spread keeps type arguments (`{ ...Column a, sort :: a -> Number }`).
+- `Partial Messages`: the record `Messages` with every field optional.
+- Notes in signatures, as Haskell writes them: the text after `-- ` in a
+  type comment or a `.hm` file is no part of the type.
+- A field name that is no identifier can be quoted:
+  `{ "aria-label" :: String | Undefined }`.
+- The command-line checker has more options: `--quiet`, `--code`,
+  `--ignore-code`, `--level <name>=<level>`, `--max-warnings`, `--summary`,
+  `--format compact`, `--no-frame`, `--color` and `--no-color`. Options with a
+  value also accept `--name=value`.
+
+### Changed
+
+- The command-line checker shows each problem with its source line and a
+  marker below the place, in colour in a terminal, and ends with the number of
+  problems per severity. `--format compact` still gives one line per problem.
+- A `"hinmil"` key in `package.json` that only names `sidecars` or `globals`
+  no longer hides the `hinmil.config.json` next to it, so that a library can
+  configure its own check.
 
 ### Fixed
 
+- Fewer false errors in React component code:
+  - `useState (null)` leaves room for a later value of its own type, and
+    `useState (() => …)` calls a lazy initializer. An unannotated argument is
+    no longer taken for `Null` because an overload for `null` comes first.
+  - A default in a pattern (`{ size = 20 }`) removes `Undefined` from the
+    field, and a quoted key (`{ "aria-label": label }`) can be destructured.
+  - `sort?.key === key` proves that `sort` is there, and `f?.()` skips a
+    missing `f`.
+  - A callback without parameters fits a prop that passes some
+    (`onClick={close}`), also inside a list of records
+    (`columns={[{ render: () => "x" }]}`).
+  - `["win", "loss"]` in a prop is checked text by text against
+    `["win" | "draw" | "loss"]`, and the message points at the text that is
+    wrong.
+  - Attributes of an HTML element may be `Undefined`, and the name of an
+    element may be a variable (`const Tag = "h2"`).
+- A package that keeps its signatures in its JavaScript no longer needs a `.hm`
+  copy of them. Its type names are known and written out in the importing file,
+  also behind `export … from` and `export *`, with `// ::types package`, and
+  when they are in the package's `hinmil.globals` file. An `exports` entry with
+  a TypeScript declaration file (`types`) no longer hides the JavaScript.
+  `::types package` in the project's own globals file works for such a package
+  as well.
+- A callback in a list of records knows its parameters:
+  `[{ text: row => row.nme }]` where `[Column Row]` is asked now reports that
+  `nme` does not exist. Outside a list this was reported already. This can
+  bring up mistakes that went unnoticed before.
+- `hinmil . | head` no longer ends in a stack trace.
+- Published diagnostics carry the version of the document they belong to.
+- `Object.entries` of an unknown value gives pairs: comparing the key with a
+  text no longer makes the value a `String`.
+- `String#replace` and `replaceAll` take a function, `fileURLToPath` takes a
+  `URL`, and `readdirSync` takes options. `ResizeObserver`, `HTMLElement` and
+  other constructors of the browser are known names.
 - `Object.assign (target, undefined)` and `{ ...null }` no longer report
   "Cannot merge: … contains a non-record operand": a `Null` or `Undefined`
   source copies nothing. A source that may be missing

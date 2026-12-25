@@ -198,6 +198,56 @@ const parseCache: Array<{
   result: { ast: estree.Program; comments: estree.Comment[] } | null;
 }> = [];
 
+/** Stands for a comment line that holds only a `--` note.  The tokenizer
+ *  skips it, and the line does not count as a blank one. */
+const NOTE_LINE = '\u0001';
+
+/**
+ * Blank out the Haskell-style `-- notes` of a type comment, at the same
+ * length so that offsets stay put:
+ *
+ *   // CardProps :: {
+ *   //   -- Above the content.
+ *   //   title :: String,
+ *   //   wide :: Boolean | Undefined -- Over the full width.
+ *   // }
+ *
+ * A note starts at `--` with space around it, so `->` and a `--css-variable`
+ * are none, and neither is one inside a string literal type.
+ */
+export function blankTypeNotes(text: string): string {
+  if (!text.includes('--')) return text;
+  return text.split('\n').map(line => {
+    let quote: string | null = null;
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (quote) {
+        if (c === quote) quote = null;
+      } else if (c === '"' || c === "'") {
+        // An apostrophe in the note itself comes after the `--`.
+        quote = c;
+      } else if (c === '-' && line[i + 1] === '-' && (i === 0 || /[\s*]/.test(line[i - 1]))
+          && (i + 2 >= line.length || /\s/.test(line[i + 2]))) {
+        const code = line.slice(0, i);
+        const rest = line.length - i;
+        return /^[\s*]*$/.test(code) ? code + NOTE_LINE + ' '.repeat(rest - 1) : code + ' '.repeat(rest);
+      }
+    }
+    return line;
+  }).join('\n');
+}
+
+/** The comments of a file as the type parser reads them: without `--` notes. */
+function typeComments(comments: estree.Comment[]): estree.Comment[] {
+  return comments.map(c => {
+    const value = blankTypeNotes(c.value);
+    return value === c.value ? c : { ...c, value };
+  });
+}
+
+/** Is this comment line only a note? */
+const isNoteLine = (text: string): boolean => text.trim() === NOTE_LINE;
+
 function parseWithComments(source: string): { ast: estree.Program; comments: estree.Comment[] } | null {
   for (let i = 0; i < parseCache.length; i++) {
     if (parseCache[i].source === source) {
@@ -613,7 +663,8 @@ function findNextHidableMember(
 function extractAnnotationsImpl(source: string): TypeAnnotation[] {
   const parsed = parseWithComments(source);
   if (!parsed) return [];
-  const { ast, comments } = parsed;
+  const { ast } = parsed;
+  const comments = typeComments(parsed.comments);
 
   const annotations: TypeAnnotation[] = [];
   const skipIndices = new Set<number>(); // comments consumed as continuation lines
@@ -695,6 +746,7 @@ function extractAnnotationsImpl(source: string): TypeAnnotation[] {
         for (let li = 1; li < remLines.length; li++) {
           const line = remLines[li].replace(/^\s*\*?\s?/, '').trim();
           if (line.length === 0) break;
+          if (isNoteLine(line)) continue;
           continuationLines.push(line);
         }
         if (continuationLines.length > 0) {
@@ -1900,6 +1952,11 @@ function joinLineContinuations(
     const startsWithContinuation = /^(?:=>|->|~>|[|,)}\]])/.test(continuationText);
     const endsWithContinuation = /(?:=>|->|~>|[|,])\s*$/.test(tail);
     if (depth <= 0 && !startsWithContinuation && !endsWithContinuation) break;
+    if (isNoteLine(continuationText)) {
+      commentEnd = next.end;
+      consumed.push(j);
+      continue;
+    }
 
     // A nameless annotation (`// :: ...`) or a directive starts something new.
     const nextText = next.value;
@@ -2001,7 +2058,8 @@ function readDataShorthand(
     const dblIdx = comment.value.indexOf('::', matchIndex);
     if (dblIdx < 0) return null;
     const lines = comment.value.slice(dblIdx + 2).split('\n')
-      .map(l => l.replace(/^\s*\*?\s?/, '').trim());
+      .map(l => l.replace(/^\s*\*?\s?/, '').trim())
+      .filter(l => !isNoteLine(l));
     const parts: string[] = [];
     // Running joining state (see delimDepthDelta): depth = delimiter balance
     // of the accumulated body, lastPart = last non-empty appended line.
@@ -2058,6 +2116,11 @@ function readDataShorthand(
         || depth > 0;
       const nextIsAlternation = /^\|/.test(nextText);
       if (!incomplete && !nextIsAlternation) break;
+      if (isNoteLine(nextText)) {
+        commentEnd = next.end;
+        consumed.push(j);
+        continue;
+      }
 
       parts.push(nextText.replace(/\s+/g, ' '));
       depth += delimDepthDelta(nextText, false);
@@ -2083,7 +2146,7 @@ function readDataShorthand(
 export function extractDataDirectives(source: string): DataTypeDecl[] {
   const parsed = parseWithComments(source);
   if (!parsed) return [];
-  const { comments } = parsed;
+  const comments = typeComments(parsed.comments);
 
   const results: DataTypeDecl[] = [];
   // Comment indices that are continuation lines of a multi-line `//`
@@ -2670,11 +2733,78 @@ export function extractImportedNames(source: string): string[] {
 export function extractImportModuleSpecifiers(source: string): string[] {
   const specifiers = new Set<string>();
   const importRegex =
-    /import\s+(?:\w+|\{[^}]+\}|\*\s+as\s+\w+)\s+from\s+['"]([^'"]+)['"]|(?:const|let|var)\s+(?:\w+|\{[^}]+\})\s*=\s*require\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
+    /(?:import\s+(?:[\w$]+(?:\s*,\s*(?:\{[^}]*\}|\*\s+as\s+[\w$]+))?|\{[^}]*\}|\*\s+as\s+[\w$]+)|export\s+(?:\{[^}]*\}|\*(?:\s+as\s+[\w$]+)?))\s*from\s*['"]([^'"]+)['"]|(?:const|let|var)\s+(?:\w+|\{[^}]+\})\s*=\s*require\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
   let match;
   while ((match = importRegex.exec(source)) !== null) {
     const specifier = match[1] || match[2];
     if (specifier) specifiers.add(specifier);
   }
   return [...specifiers];
+}
+
+// ---------------------------------------------------------------------------
+// Prose around annotations (hover documentation)
+// ---------------------------------------------------------------------------
+
+/** Comments for tools, not for readers. */
+const TOOL_COMMENT_PATTERN = /^\s*(?:eslint\b|globals?\s|jshint\b|@ts-|[@#]__|prettier-ignore|biome-ignore|istanbul\s|c8\s|v8\s+ignore|#(?:end)?region\b)/;
+
+/** `// ------`, `// ======`: a line that only separates. */
+const SEPARATOR_PATTERN = /^\s*[-=*#~_/]{3,}\s*$/;
+
+/** A type note or `::directive`, also one whose body starts on the next line. */
+function isTypeNote(line: string): boolean {
+  return HM_PATTERN.test(line) || /^[\s*]*[A-Za-z_$][\w$]*\s*::\s*$/.test(line);
+}
+
+/** The prose of one block comment.  A type note runs to the end of its
+ *  paragraph, as in `extractAnnotationsImpl`, or to the next JSDoc tag. */
+function blockProse(value: string): string[] {
+  const out: string[] = [];
+  let inNote = false;
+  let paragraphStart = true;
+  for (const raw of value.replace(/^\*/, '').split('\n')) {
+    const line = raw.replace(/^\s*\*(?: |$)/, '').replace(/\s+$/, '');
+    const blank = line.trim() === '';
+    if (blank) inNote = false;
+    else if (paragraphStart && isTypeNote(line)) inNote = true;
+    else if (/^\s*@\w/.test(line)) inNote = false;
+    paragraphStart = blank;
+    if (!inNote) out.push(out.length === 0 ? line.trim() : line);
+  }
+  return out;
+}
+
+/**
+ * The prose in the comments directly above `declStart` (no blank line in
+ * between), without type notes, directives and comments for tools.  Null when
+ * nothing is left.  `skipJSDoc` leaves out JSDoc blocks.
+ */
+export function extractProseAbove(source: string, declStart: number, skipJSDoc = false): string | null {
+  const comments = parseWithComments(source)?.comments;
+  if (!comments) return null;
+  const continuations = computeContinuationSkips(comments, source);
+  const chunks: string[][] = [];
+  let next = declStart;
+  for (let i = comments.length - 1; i >= 0; i--) {
+    const comment = comments[i];
+    if (comment.end > next) continue;
+    if (!/^[^\S\n]*\n?[^\S\n]*$/.test(source.slice(comment.end, next))) break;
+    // A comment after code on the same line is about that code.
+    const lineStart = source.lastIndexOf('\n', comment.start - 1) + 1;
+    if (source.slice(lineStart, comment.start).trim() !== '') break;
+    next = comment.start;
+    if (TOOL_COMMENT_PATTERN.test(comment.value)) continue;
+    if (comment.type === 'Block') {
+      if (!(skipJSDoc && comment.value.startsWith('*'))) chunks.unshift([...blockProse(comment.value), '']);
+    } else if (!continuations.has(i) && !isTypeNote(comment.value)) {
+      chunks.unshift([comment.value.replace(/^ /, '').replace(/\s+$/, '')]);
+    }
+  }
+  const prose = chunks.flat()
+    .filter(line => !SEPARATOR_PATTERN.test(line))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return prose || null;
 }

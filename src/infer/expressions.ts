@@ -11,6 +11,7 @@
 // ============================================================================
 
 import type * as estree from '../estree';
+import { recordIgnoringArguments } from './functionPatterns';
 import {
   Type,
   TRecord,
@@ -119,7 +120,7 @@ export function inferExpressionInner(engine: InferenceEngine, node: AstNode, env
 
     // --- Logical expressions ---
     case 'LogicalExpression':
-      return inferLogicalExpression(engine, node, env);
+      return inferLogicalExpression(engine, node, env, expectedType);
 
     // --- Function / Arrow functions ---
     case 'ArrowFunctionExpression':
@@ -730,13 +731,17 @@ export function inferUnaryExpression(engine: InferenceEngine, node: estree.Unary
   }
 }
 
-export function inferLogicalExpression(engine: InferenceEngine, node: estree.LogicalExpression, env: TypeEnv): Type {
+export function inferLogicalExpression(engine: InferenceEngine, node: estree.LogicalExpression, env: TypeEnv, expectedType?: Type): Type {
   const left = inferExpression(engine, node.left, env);
+  // `density ?? "compact"` meets an expected literal union with its literal.
+  const inferDefault = (branchEnv: TypeEnv): Type => (expectedType && isStringLiteralChoice(node.right as AstNode)
+    ? inferExpressionWithExpected(engine, node.right as AstNode, branchEnv, expectedType)
+    : inferExpression(engine, node.right, branchEnv));
   const op: string = node.operator;
 
   if (op === '??') {
     // Nullish coalescing: left ?? right — see `defaultedType`.
-    const right = inferExpression(engine, node.right, env);
+    const right = inferDefault(env);
     return defaultedType(engine, node.left as AstNode, left, right);
   }
 
@@ -749,7 +754,7 @@ export function inferLogicalExpression(engine: InferenceEngine, node: estree.Log
     // typeof/null cascade surprises seen in `typeof x === 'object' && x !== null`.
     if (node.left.type === 'Identifier') {
       const narrowed = computeNarrowedEnvs(engine.subst, node.left, env, engine.annotationMap);
-      const right = inferExpression(engine, node.right, narrowed.altEnv);
+      const right = inferDefault(narrowed.altEnv);
       const truthyScheme = narrowed.consEnv.lookup((node.left as estree.Identifier).name);
       const truthyLeft = truthyScheme ? engine.subst.apply(truthyScheme.type) : left;
       return tUnion([truthyLeft, right]);
@@ -821,6 +826,10 @@ function stripNullish(t: Type): Type | null {
  *  literal union with its literals. */
 function isStringLiteralChoice(node: AstNode): boolean {
   if (node.type === 'Literal') return typeof (node as unknown as estree.Literal).value === 'string';
+  if (node.type === 'LogicalExpression') {
+    const l = node as unknown as estree.LogicalExpression;
+    return l.operator !== '&&' && isStringLiteralChoice(l.right as AstNode);
+  }
   if (node.type !== 'ConditionalExpression') return false;
   const c = node as unknown as estree.ConditionalExpression;
   return isStringLiteralChoice(c.consequent as AstNode) && isStringLiteralChoice(c.alternate as AstNode);
@@ -970,7 +979,7 @@ export function inferArrayExpression(engine: InferenceEngine, node: estree.Array
         ? inferExpressionWithExpected(engine, elem as AstNode, env, expectedElem)
         : inferExpression(engine, elem, env);
       if (expectedElem) {
-        engine.unifyWithDiagnostic(t, expectedElem, elem);
+        engine.unifyWithDiagnostic(recordIgnoringArguments(engine, t, expectedElem), expectedElem, elem);
       }
     }
     // Build a representative Array type for hover/display: pick the first
@@ -1120,12 +1129,17 @@ export function inferArrayExpression(engine: InferenceEngine, node: estree.Array
       // Skip forwarding the (free) shared TVar to literal inference too —
       // it would just bind the TVar to the first literal's type and then
       // the next literal would fail unification against it.
-      const t = isLiteralElem && !elemTypeIsFreeTVar
+      // An object literal gets it as well when one shape is asked, so that a
+      // callback in it knows its parameters before its body is read:
+      // `[{ text: row => row.nme }]` for `[Column Row]`.
+      const isRecordElem = !!resolved && (elem as AstNode).type === 'ObjectExpression'
+        && engine.subst.apply(perElemExpected).tag === 'TRecord';
+      const t = (isLiteralElem || isRecordElem) && !elemTypeIsFreeTVar
         ? inferExpressionWithExpected(engine, elem as AstNode, env, perElemExpected)
         : inferExpression(engine, elem, env);
       if (!elemTypeIsFreeTVar) {
         const beforeUnify = engine.diagnostics.length;
-        engine.unifyWithDiagnostic(t, perElemExpected, elem);
+        engine.unifyWithDiagnostic(recordIgnoringArguments(engine, t, perElemExpected), perElemExpected, elem);
         // An element of a list with an expected type must fit it, in that
         // direction (a `String` is not one of `'id' | 'name'`), as a call
         // argument must.

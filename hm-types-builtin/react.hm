@@ -31,7 +31,11 @@
 // ── Hooks ──────────────────────────────────────────────────────────────────
 
 // `useState(initial)` returns a `(state, setState)` pair; the setter accepts
-// either a new value or an updater function.
+// either a new value or an updater function.  Starting from `null` means "no
+// value yet", so a later value may have a type of its own; a function as the
+// initial value is called once by React (a lazy initializer).
+useState :: Null -> (a | Null, (((a | Null) -> (a | Null)) | a | Null) -> Void)
+useState :: (() -> a) -> (a, ((a -> a) | a) -> Void)
 useState :: a -> (a, ((a -> a) | a) -> Void)
 
 // The effect callback may return a cleanup function or nothing — React
@@ -60,12 +64,13 @@ useId :: () -> String
 useTransition :: () -> (Boolean, (() -> a) -> Void)
 useDeferredValue :: a -> a
 useImperativeHandle :: (r, () -> a) -> Void
-useImperativeHandle :: ((r, () -> a), [b]) -> Void
+useImperativeHandle :: (r, () -> a, [b]) -> Void
 
 // `useSyncExternalStore(subscribe, getSnapshot[, getServerSnapshot])` —
-// subscribe receives a change callback and returns the unsubscribe thunk.
-useSyncExternalStore :: (((() -> Void) -> (() -> Void)), () -> a) -> a
-useSyncExternalStore :: ((((() -> Void) -> (() -> Void)), () -> a), () -> a) -> a
+// subscribe receives a change callback and returns the unsubscribe thunk,
+// whose own result is ignored.
+useSyncExternalStore :: ((() -> Void) -> () -> c, () -> a) -> a
+useSyncExternalStore :: ((() -> Void) -> () -> c, () -> a, () -> a) -> a
 
 useDebugValue :: a -> Void
 useDebugValue :: (a, a -> b) -> Void

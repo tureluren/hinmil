@@ -18,7 +18,8 @@ hydrateRoot :: (a, ReactElement) -> { render :: ReactElement -> Void, unmount ::
 
 // ── Portals & sync rendering ────────────────────────────────────────────────
 
-createPortal :: (ReactElement, a, ...) -> ReactElement
+// The children may be anything that React renders.
+createPortal :: (a, b, ...) -> ReactElement
 flushSync :: (() -> a) -> a
 
 // ── Legacy API (React ≤ 17) ─────────────────────────────────────────────────

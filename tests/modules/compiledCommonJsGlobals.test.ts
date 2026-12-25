@@ -19,7 +19,7 @@ function write(rel: string, body: string): void {
 
 function errorsOf(rel: string): string[] {
   let stdout = '';
-  runCli([rel], { cwd: ROOT, stdout: (t) => { stdout += t; }, stderr: () => {} });
+  runCli([rel, '--format', 'compact'], { cwd: ROOT, stdout: (t) => { stdout += t; }, stderr: () => {} });
   return stdout.split('\n').filter((l) => / error /.test(l)).map((l) => l.replace(/^\S+?:(\d+):\d+ error /, '$1 '));
 }
 

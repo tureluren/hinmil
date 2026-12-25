@@ -615,6 +615,8 @@ export const T_PICKED = 'Picked';
  *  record (alias-stripped).  Conflicting field types are unified.
  *  Generic — usable by any combinator that merges row + param shapes. */
 export const T_MERGE = 'Merge';
+/** `Partial Settings`: a record with every field optional. */
+export const T_PARTIAL = 'Partial';
 
 // ---------------------------------------------------------------------------
 // Type predicates (common tag+name checks used across the codebase)
@@ -1333,6 +1335,11 @@ function funParamNeedsParens(t: Type): boolean {
   return t.tag === 'TFun' || t.tag === 'TForall' || isAppliedFunction(t);
 }
 
+/** A field name as it is written in a signature: `"aria-label"` in quotes,
+ *  since it is no identifier. */
+const fieldNameToString = (name: string): string =>
+  /^[^\s"'{}[\](),:|-]+$/.test(name) ? name : `"${name}"`;
+
 /**
  * Shared implementation for type-to-string conversion.
  * When `names` is provided, TVar ids are resolved through the map (for pretty-printing).
@@ -1496,9 +1503,7 @@ function typeToStringImpl(t: Type, names?: Map<number, string>, singletonIds?: S
       const fieldStrs = keys
         .map(k => {
           const override = t.fieldDisplays?.[k];
-          return override
-            ? `${k} :: ${override}`
-            : `${k} :: ${typeToStringImpl(t.fields[k], names, singletonIds)}`;
+          return `${fieldNameToString(k)} :: ${override || typeToStringImpl(t.fields[k], names, singletonIds)}`;
         });
       if (t.labelFields) {
         for (const { label, type: vt } of t.labelFields) {

@@ -72,7 +72,7 @@ function parseAny(source: string): any | null {
   }
 }
 
-function parseCached(filePath: string, source: string): any | null {
+export function parseCached(filePath: string, source: string): any | null {
   const hit = astCache.get(filePath);
   if (hit && hit.source === source) return hit.ast;
   const ast = parseAny(source);

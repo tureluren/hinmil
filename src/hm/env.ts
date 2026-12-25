@@ -687,6 +687,14 @@ export function mergeOverloadSchemes(a: Scheme, b: Scheme): Scheme {
  * annotation processing, which could move it backwards and alias unrelated
  * variables, producing intermittent spurious unification errors.
  */
+/** Browser constructors without a catalogue of their own. */
+const BROWSER_CONSTRUCTORS = [
+  'ResizeObserver', 'IntersectionObserver', 'MutationObserver', 'PerformanceObserver',
+  'HTMLElement', 'HTMLInputElement', 'SVGElement', 'Node', 'CustomEvent', 'KeyboardEvent',
+  'MouseEvent', 'PointerEvent', 'WebSocket', 'EventSource', 'Worker', 'Blob', 'File',
+  'FileReader', 'Image', 'DOMParser', 'BroadcastChannel',
+] as const;
+
 let _cachedDefaultEnv: TypeEnv | null = null;
 
 /**
@@ -810,6 +818,10 @@ function buildDefaultEnv(): TypeEnv {
     env = env.extend('localStorage', mono(tAny));
     env = env.extend('sessionStorage', mono(tAny));
   }
+
+  // Browser constructors that code tests for before use
+  // (`typeof ResizeObserver === 'undefined'`): known names, open-world types.
+  for (const name of BROWSER_CONSTRUCTORS) env = env.extend(name, mono(tAnyType));
 
   // Timers — universal across browsers and Node, independent of
   // `dom.globalTypes`.  The returned handle is an opaque TCon consumed only

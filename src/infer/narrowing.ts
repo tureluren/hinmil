@@ -115,6 +115,12 @@ export function removeNullUndefined(t: Type): Type {
   );
 }
 
+/** `T | Undefined` without the `Undefined`: what a default value leaves
+ *  (`null` does not start a default, so `Null` stays). */
+export function removeUndefined(t: Type): Type {
+  return filterUnion(t, arg => !(arg.tag === 'TCon' && arg.name === 'Undefined'));
+}
+
 /**
  * Check if a type accepts Undefined — either IS Undefined or is a Union containing Undefined.
  */
@@ -827,6 +833,38 @@ function extractNarrowMemberExpression(
 // Narrowed environments (if-statement branches)
 // ---------------------------------------------------------------------------
 
+/** The variable `x` in `x?.prop`, or null for any other expression. */
+function optionalOwner(node: AstNode): string | null {
+  const inner = node.type === 'ChainExpression' ? (node as estree.ChainExpression).expression as AstNode : node;
+  return inner.type === 'MemberExpression' && (inner as { optional?: boolean }).optional && inner.object.type === 'Identifier'
+    ? inner.object.name as string
+    : null;
+}
+
+/** Can this side of a comparison never be null or undefined? */
+function isNeverMissing(subst: Substitution, node: AstNode, env: TypeEnv): boolean {
+  if (node.type === 'Literal') return node.value !== null;
+  if (node.type !== 'Identifier' || node.name === 'undefined') return false;
+  const scheme = env.lookup(node.name as string);
+  if (!scheme) return false;
+  const type = subst.apply(scheme.type);
+  const members = isUnion(type) ? unionMembers(type) : [type];
+  return members.every(m => m.tag === 'TLabel' ? m.kind === 'lit' : m.tag === 'TCon' && ['String', 'Number', 'Boolean'].includes(m.name));
+}
+
+function extractPresentByComparison(
+  subst: Substitution, test: AstNode, env: TypeEnv,
+): { varName: string; whenTrue: boolean } | null {
+  if (test.type !== 'BinaryExpression') return null;
+  const polarity = eqOpPolarity(test.operator);
+  if (polarity === null) return null;
+  const varName = matchOperandPair(test, (a, b) => {
+    const owner = optionalOwner(a);
+    return owner && env.lookup(owner) && isNeverMissing(subst, b, env) ? owner : null;
+  });
+  return varName ? { varName, whenTrue: polarity } : null;
+}
+
 /**
  * Compute narrowed environments for the consequent and alternate branches
  * of an if-statement.  Handles null checks, truthiness narrowing, and
@@ -881,6 +919,17 @@ export function computeNarrowedEnvs(
         consEnv = consEnv.extend(binding.name, binding.scheme);
       }
     }
+    return { consEnv, altEnv };
+  }
+
+  // 1c. `sort?.key === key` with a `key` that is never missing: where the two
+  //     are equal, `sort` is there.
+  const present = extractPresentByComparison(subst, test, env);
+  if (present) {
+    const type = subst.apply(env.lookup(present.varName)!.type);
+    const narrowed = mono(removeNullUndefined(type));
+    if (present.whenTrue) consEnv = consEnv.extend(present.varName, narrowed);
+    else altEnv = altEnv.extend(present.varName, narrowed);
     return { consEnv, altEnv };
   }
 

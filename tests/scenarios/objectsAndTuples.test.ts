@@ -25,7 +25,7 @@ function copyTree(from: string, to: string): void {
 
 function run(rels: string[]): string[] {
   let stdout = '';
-  runCli([...rels, '--project', '.'], { cwd: ROOT, stdout: (t) => { stdout += t; }, stderr: () => {} });
+  runCli([...rels, '--project', '.', '--format', 'compact'], { cwd: ROOT, stdout: (t) => { stdout += t; }, stderr: () => {} });
   return stdout.split('\n').filter((l) => / error /.test(l));
 }
 

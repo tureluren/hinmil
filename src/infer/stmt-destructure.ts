@@ -39,8 +39,17 @@ import {
 } from '../hm/types';
 import { TypeEnv, instantiate, generalize } from '../hm/env';
 import { computeRestType} from './helpers';
+import { removeUndefined } from './narrowing';
 import { isUntypedModule } from './types';
 import type * as estree from '../estree';
+
+/** The field that a property of a pattern reads: `a`, or `"aria-label"` in
+ *  `{ "aria-label": label }`. */
+function propertyName(prop: estree.Property | estree.AssignmentProperty): string | null {
+  if (prop.key?.type === 'Identifier') return prop.key.name as string;
+  const value = prop.key?.type === 'Literal' ? (prop.key as unknown as estree.Literal).value : null;
+  return typeof value === 'string' ? value : null;
+}
 
 /**
  * Infer a top-level object-pattern declarator: `const { a, b: c, ...rest } = init`.
@@ -114,8 +123,8 @@ export function inferObjectDestructuring(
         engine.recordNodeType(restIdent, restType);
         lastType = restType;
       }
-    } else if (prop.type === 'Property' && prop.key?.type === 'Identifier') {
-      const keyName = prop.key.name as string;
+    } else if (prop.type === 'Property' && propertyName(prop) !== null) {
+      const keyName = propertyName(prop)!;
       const value = prop.value;
 
       // Determine the field type from the source object
@@ -208,8 +217,11 @@ export function inferObjectDestructuring(
         const ident = value.left;
         if (ident?.type === 'Identifier') {
           const defaultType = engine.inferExpression(value.right, currentEnv);
-          engine.unifyWithDiagnostic(fieldType, defaultType, value.right);
-          const resolvedField = engine.subst.apply(fieldType);
+          // With a default the local name is never undefined, also when the
+          // field is optional (`{ facts = [] }` for `facts :: [Fact] | Undefined`).
+          const present = removeUndefined(engine.subst.apply(fieldType));
+          engine.unifyWithDiagnostic(present, defaultType, value.right);
+          const resolvedField = engine.subst.apply(present);
           currentEnv = currentEnv.extend(ident.name, mono(resolvedField));
           engine.recordNodeType(ident, resolvedField);
           lastType = resolvedField;
@@ -402,8 +414,8 @@ export function inferDestructuringPattern(
           currentEnv = bindLeaf(currentEnv, ident.name, restType, ident);
           engine.recordNodeType(ident, restType);
         }
-      } else if (prop.type === 'Property' && prop.key?.type === 'Identifier') {
-        const keyName = prop.key.name as string;
+      } else if (prop.type === 'Property' && propertyName(prop) !== null) {
+        const keyName = propertyName(prop)!;
         let fieldType: Type = tVar();
         if (resolved.tag === 'TRecord' && resolved.fields[keyName]) {
           fieldType = resolved.fields[keyName];
@@ -424,8 +436,11 @@ export function inferDestructuringPattern(
           engine.recordNodeType(value, fieldType);
         } else if (value?.type === 'AssignmentPattern' && value.left?.type === 'Identifier') {
           const defaultType = engine.inferExpression(value.right, currentEnv);
-          engine.unifyWithDiagnostic(fieldType, defaultType, value.right);
-          const resolvedField = engine.subst.apply(fieldType);
+          // With a default the local name is never undefined, also when the
+          // field is optional (`{ facts = [] }` for `facts :: [Fact] | Undefined`).
+          const present = removeUndefined(engine.subst.apply(fieldType));
+          engine.unifyWithDiagnostic(present, defaultType, value.right);
+          const resolvedField = engine.subst.apply(present);
           currentEnv = bindLeaf(currentEnv, value.left.name, resolvedField, value.left);
           engine.recordNodeType(value.left, resolvedField);
         } else if (value?.type === 'ObjectPattern' || value?.type === 'ArrayPattern') {

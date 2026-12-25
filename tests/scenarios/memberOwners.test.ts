@@ -28,7 +28,7 @@ function lint(name: string, body: string): string[] {
   fs.mkdirSync(path.join(ROOT, 'src'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, rel), body);
   let stdout = '';
-  runCli([rel], { cwd: ROOT, stdout: (t) => { stdout += t; }, stderr: () => {} });
+  runCli([rel, '--format', 'compact'], { cwd: ROOT, stdout: (t) => { stdout += t; }, stderr: () => {} });
   return stdout.split('\n')
     .filter((l) => / (error|warning) /.test(l))
     .map((l) => l.replace(/^\S+?:(\d+):\d+ (error|warning) /, '$1 '));

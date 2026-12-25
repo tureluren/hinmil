@@ -30,7 +30,7 @@ function lintIn(root: string, name: string, body: string): string[] {
   fs.mkdirSync(path.join(root, 'src'), { recursive: true });
   fs.writeFileSync(path.join(root, rel), body);
   let stdout = '';
-  runCli([rel], { cwd: root, stdout: (t) => { stdout += t; }, stderr: () => {} });
+  runCli([rel, '--format', 'compact'], { cwd: root, stdout: (t) => { stdout += t; }, stderr: () => {} });
   return stdout.split('\n')
     .filter((l) => / error /.test(l))
     .map((l) => l.replace(/^\S+?:(\d+):\d+ error /, '$1 '));

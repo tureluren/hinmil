@@ -3,5 +3,5 @@
 // Fallback layer: a project `hm-types/url.hm` merges on top.
 // ==========================================================================
 
-fileURLToPath :: String -> String
+fileURLToPath :: String | URL -> String
 pathToFileURL :: String -> { href :: String, pathname :: String }

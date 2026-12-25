@@ -36,6 +36,8 @@ import {
   isWildcard,
   isAnyType,
   NUMERIC_SUBTYPES,
+  isUnion,
+  structuralEquals,
 } from '../hm/types';
 import { T_TYPEREP, parseKvName, getReturnType as getFnReturnType } from '../hm/types';
 import type { Scheme } from '../hm/types';
@@ -55,6 +57,7 @@ import {
 import {
   applyConditionalReturnNarrowing,
   typeAcceptsUndefined,
+  removeNullUndefined,
 } from './narrowing';
 import { freshVars} from './helpers';
 import { valueOutsideType, instanceCallableCandidates } from './unifyDiag';
@@ -647,6 +650,16 @@ export function inferCallExpression(engine: InferenceEngine, node: estree.CallEx
     }
 
     let calleeType = engine.inferExpression(node.callee, env);
+
+    // `onMore?.()`: called when it is there; the chain is `Undefined` otherwise.
+    if ((node as { optional?: boolean }).optional) {
+      const given = engine.subst.apply(calleeType);
+      const present = removeNullUndefined(given);
+      if (isUnion(given) && !structuralEquals(present, given)) {
+        calleeType = present;
+        engine.optionalChainSkipped = true;
+      }
+    }
 
     // --- Calling a type representative: `TypeRep (T x…)` is the constructor
     // of T (see `T.@@new` in annotations.ts), with its leading type

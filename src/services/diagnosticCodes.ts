@@ -74,6 +74,57 @@ export const HM_INVALID_TABLE_RELATION   = 7001;
 // 9xxx — Other / parse errors
 export const HM_PARSE_ERROR              = 9001;
 
+/** One line per code, as in the README's "Diagnostic Codes Reference". */
+const CODE_DESCRIPTIONS: Readonly<Record<number, string>> = {
+  1001: 'Type mismatch — cannot unify types',
+  1002: 'Infinite type detected',
+  1003: 'Annotation mismatch',
+  1004: 'Return type doesn\'t match annotation',
+  1005: 'Missing property on record',
+  1006: 'Unconstrained property access on type variable',
+  1007: 'Unbound variable',
+  1008: 'Record value missing required fields',
+  1009: 'Value is not callable',
+  1010: 'Field the named record type does not declare',
+  2001: 'Invalid annotation syntax',
+  2002: 'Declaration name doesn\'t match annotation name',
+  2003: 'Method name mismatch',
+  2004: 'Unknown type constructor',
+  2005: 'Using variant method instead of parent method',
+  2006: 'Method type mismatch',
+  2007: 'Nameless annotation (:: Type) placed on a named declaration',
+  2008: 'Type constructor applied to the wrong number of arguments',
+  2009: 'Annotation narrows the inferred type',
+  2010: 'Missing runtime argument for a TypeRep parameter',
+  2011: 'Bare type variable used as a value annotation',
+  2012: 'Method annotation on a bare value type',
+  2013: 'Instance-callable annotation (Type() ::) on a type with no constructor',
+  2014: 'Method or static annotation on a type with no constructor',
+  2015: 'Invalid ::narrow directive',
+  3001: 'Missing export',
+  3002: 'Unresolved ::types path',
+  3003: 'Unresolved import',
+  3004: 'Duplicate import',
+  3005: 'Circular import',
+  3006: 'Import from a package without HM types',
+  4001: 'Unknown constraint name',
+  4002: 'Constraint violation',
+  4003: 'Invalid constraint definition',
+  4004: 'Constraint kind mismatch',
+  5001: 'Curry arity mismatch',
+  5002: 'Curry type error',
+  5003: 'Over-application of curried function',
+  5004: 'Fan-out arity mismatch',
+  6001: 'Missing annotation',
+  6002: 'Sum type variant missing an annotated method implementation',
+  7001: 'Invalid table relation / picked projection',
+  9001: 'Source code parse error',
+};
+
+export const describeCode = (code: number): string => CODE_DESCRIPTIONS[code] ?? '';
+
+export const isDiagnosticCode = (code: number): boolean => code in CODE_DESCRIPTIONS;
+
 // ---------------------------------------------------------------------------
 // Classification
 // ---------------------------------------------------------------------------

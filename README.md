@@ -637,6 +637,29 @@ types.
 The display style is configurable: `pretty` shows readable variable names
 (`a`, `b`, `c`), `raw` shows the internal ones.
 
+Below the type, hover shows what you wrote in the comment directly above the
+declaration, also when the name is imported from another file. The signature
+itself is left out of that text, and JSDoc tags keep working:
+
+```javascript
+/**
+ * Prices are stored without VAT, because the rate differs per country.
+ *
+ * withVat :: Number -> Number -> Number
+ *
+ * @param rate  a fraction, so 0.21 and not 21
+ */
+const withVat = rate => price => price * (1 + rate);
+```
+
+VS Code's built-in JavaScript extension already shows `/** … */` blocks in its
+own hover, so HinMil leaves those to it while it is active and only adds
+`//` and `/* … */` comments. Set `hinmil.hover.documentation` to `always` to
+show both, or to `off` for types only.
+
+If you only want hints and documentation, turn the checking off: hover keeps
+working with `"diagnostics": { "enabled": false }`.
+
 ---
 
 ## Diagnostics
@@ -1581,6 +1604,27 @@ A function checked against its own annotation keeps its row fixed: with
 `pickName :: { name :: String, ...rest } -> String`, reading `o.title` is
 an error.
 
+**Sharing fields.** A record type takes over the fields of a named one with
+`...Name`; a field of its own with the same name wins. `Partial Name` is the
+same record with every field optional:
+
+```javascript
+// BaseProps :: { id :: String | Undefined, "aria-label" :: String | Undefined }
+
+// -- A box with a coloured edge.
+// PanelProps :: {
+//   ...BaseProps,
+//   tone :: 'calm' | 'loud', -- colour of the edge
+//   width :: Number | Undefined -- in columns
+// }
+
+// labelOf :: Partial PanelProps -> String | Undefined
+const labelOf = (props) => props["aria-label"];
+```
+
+Text after `-- ` is a note, as in Haskell: it is no part of the type. A field
+name that is no identifier (`"aria-label"`) goes in quotes.
+
 One exception catches typos: an **object literal** passed where a
 **named** closed record (an alias) is expected may not have fields the
 alias does not declare. That is reported as HM1010, with a "did you
@@ -2075,6 +2119,14 @@ works inline too:
 exports.runIt = (r) => ({ tag: 'limit', r });
 ```
 
+The type names travel along: a consumer that imports from your package,
+or writes `// ::types mylib`, can use them in its own signatures, also
+when your entry module only has `export … from` lines. Types that your
+modules share can stand in a `.hm` file, named in `package.json`:
+`"hinmil": { "globals": ["./types.hm"] }`. Ship that file, and keep the
+comments in your build. A `.d.ts` file next to it is for TypeScript;
+HinMil reads the JavaScript.
+
 ### 2. Sidecar `.hm` files
 
 For authors who prefer to keep types out of the JS source, or version
@@ -2493,6 +2545,7 @@ All of these take effect immediately (no reload): toggling them starts or stops 
 | `hinmil.diagnostics.debounceMs` | `500` | Delay (ms) before publishing diagnostics after an edit. Only affects diagnostics — hover, completion and signature help respond immediately |
 | `hinmil.display.typeVariables` | `pretty` | Type-variable display: `pretty` (a, b, c) or `raw` (internal names) |
 | `hinmil.hover.enabled` | `true` | Show inferred types on hover |
+| `hinmil.hover.documentation` | `auto` | Show the comment above the declaration on hover (see [Hover](#hover)): `auto` (JSDoc blocks only when VS Code's built-in TypeScript/JavaScript extension is not active), `always`, `off` |
 | `hinmil.completion.enabled` | `true` | Enable autocompletion |
 | `hinmil.completion.autoImports` | `true` | Suggest exports from other workspace files with an automatic import edit |
 | `hinmil.signatureHelp.enabled` | `true` | Show parameter info on function calls |
@@ -2578,13 +2631,44 @@ npx hinmil .
 ```text
 hinmil [paths...] [options]
 
---project <directory>   Project root (default: current directory)
---config <file>         Explicit hinmil JSON or JS config
---format stylish|json   Human-readable or machine-readable output
---ext <extension>       Add an extension (repeatable; e.g. --ext .vue)
---help, -h              Show usage
---version, -v           Show the package version
+What to check:
+  --project <directory>     Project root (default: current directory)
+  --config <file>           Explicit hinmil JSON or JS config
+  --ext <extension>         Add a file extension (repeatable)
+
+What to report:
+  --quiet                   Errors only
+  --code <code,...>         Only these codes, e.g. --code 1001,1005 (repeatable)
+  --ignore-code <code,...>  Everything but these codes (repeatable)
+  --level <name>=<level>    Level of a diagnostic for this run, e.g.
+                            --level missingSignatures=error (repeatable)
+  --max-warnings <number>   Fail when there are more warnings than this
+
+How to show it:
+  --format <stylish|compact|json>
+                            With the source line (default), one line per
+                            problem, or machine-readable
+  --summary                 Count per code and per file, without the problems
+  --no-frame                Leave the source lines out
+  --color, --no-color       Colour, or not (default: only in a terminal)
+
+  --help, -h                Show this help
+  --version, -v             Show the package version
 ```
+
+Each problem is shown with the line it is about:
+
+```text
+invoice.js:5:30 error HM1001
+  Type mismatch: Cannot unify 'String' with 'Number'
+
+  5 | const firstLine = lineTotal ({ quantity: "2", unitPrice: 1250 });
+    |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 problem (1 error) in 1 of 1 file
+```
+
+`--summary` shows where to start in a project with many problems, `--code 1005` then lists one kind. `--format compact` prints one line per problem (`file:line:column severity HMcode message`) for `grep` and editors.
 
 With no paths the project root is scanned. File selection is loaded **before** discovery. The built-in extensions are `.js`, `.jsx`, `.mjs`, `.cjs`, and `.hm`; `--ext` adds to (rather than replaces) the effective list. Explicit file and directory arguments obey the same extension/include/exclude filters as discovered files.
 
@@ -2611,14 +2695,16 @@ For custom source extensions in VS Code, map them to JavaScript so the editor se
 }
 ```
 
-Without `--config`, each file is checked with the configuration of its nearest folder (see [Configuration per folder](#configuration-per-folder-monorepos)); within one folder, discovery uses `package.json#hinmil`, then `hinmil.config.js`, then `hinmil.config.json`. An explicit `--config` applies to every file. The file selection (`files`) always comes from the project root (or `--config`). JavaScript config is limited to a JSON-compatible `module.exports` object and is not executed. Exit status is `0` without error diagnostics, `1` with errors, and `2` for argument/config/input failures.
+Without `--config`, each file is checked with the configuration of its nearest folder (see [Configuration per folder](#configuration-per-folder-monorepos)); within one folder, discovery uses `package.json#hinmil`, then `hinmil.config.js`, then `hinmil.config.json`. An explicit `--config` applies to every file. The file selection (`files`) always comes from the project root (or `--config`). JavaScript config is limited to a JSON-compatible `module.exports` object and is not executed. Exit status is `0` without error diagnostics, `1` with errors or with more warnings than `--max-warnings`, and `2` for argument/config/input failures.
+
+`--level missingSignatures=error` changes a level from the [configuration](#configuration) for this run only. The filters `--quiet`, `--code` and `--ignore-code` also decide the exit status: what is not reported does not fail.
 
 Use `--format json` for machine-readable output. It emits one object containing `project`, the ordered `checkedFiles`, configuration `warnings`, and ordered `diagnostics`; each diagnostic contains its absolute `file`, severity, HM code, message, and zero-based LSP `range`. A typical CI script can rely directly on the exit status:
 
 ```json
 {
   "scripts": {
-    "typecheck:hm": "hinmil --format json"
+    "typecheck:hm": "hinmil --quiet"
   }
 }
 ```

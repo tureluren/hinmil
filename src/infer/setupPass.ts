@@ -284,10 +284,10 @@ export function runAnnotationSetup(engine: InferenceEngine, source: string): voi
     // Without this, `::types ./a` where `a` has `::types ./b` left the
     // names of `b` unexpanded inside `a`'s aliases, and the consumer then
     // met the same alias as a bare constructor and as a record ("Cannot
-    // unify 'X' with 'X'").
-    const relativeDirectives = extractTypeDirectives(source)
-      .filter((spec) => spec.startsWith('.') || spec.startsWith('/'));
-    for (const specifier of [...extractImportModuleSpecifiers(source), ...relativeDirectives]) {
+    // unify 'X' with 'X'").  The same goes for `// ::types package` when the
+    // package keeps its signatures in its JavaScript: its entry module often
+    // only re-exports, so the types are in the closure, not in that file.
+    for (const specifier of new Set([...extractImportModuleSpecifiers(source), ...extractTypeDirectives(source)])) {
       const imported = engine.importTypeAliasResolver(specifier);
       if (!imported) continue;
       for (const [name, type] of imported.aliases) {

@@ -132,10 +132,11 @@ export function buildDomMethodTables(strictNulls: boolean): Record<string, Recor
   const elOrNull = () => miss(element());
   const elOrNullSig = missSig('Element');
 
-  // (String, (Event -> a)) -> Void — fresh `a` per use.
+  // The third argument is `capture`, or a record of options.
+  // Fresh `a` per use.
   const listener = (): MethodEntry => polyMethod(
-    () => tFun(tTuple([tString, tFun(event(), tVar('a'))]), tVoid),
-    '(String, (Event -> a)) -> Void',
+    () => tFun(tTuple([tString, tFun(event(), tVar('a')), un(tBool, tCon('Object'), tUndefined)]), tVoid),
+    '(String, (Event -> a), Boolean | Object | Undefined) -> Void',
   );
 
   const eventTargetMethods: Record<string, MethodEntry> = {
@@ -183,7 +184,7 @@ export function buildDomMethodTables(strictNulls: boolean): Record<string, Recor
     insertAdjacentHTML: method(tFun(tTuple([tString, tString]), tVoid), '(String, String) -> Void'),
     getBoundingClientRect: method(tFun(tVoid, rect),
       '() -> { top :: Number, left :: Number, right :: Number, bottom :: Number, width :: Number, height :: Number, x :: Number, y :: Number }'),
-    focus: method(tFun(tVoid, tVoid), '() -> Void'),
+    focus: polyMethod(() => tFun(opt(tVar('a')), tVoid), '(a | Undefined) -> Void'),
     blur: method(tFun(tVoid, tVoid), '() -> Void'),
     click: method(tFun(tVoid, tVoid), '() -> Void'),
     scrollIntoView: polyMethod(() => tFun(opt(tVar('a')), tVoid), '(a | Undefined) -> Void'),

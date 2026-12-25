@@ -3,17 +3,33 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { Diagnostic, DiagnosticSeverity } from 'vscode-languageserver/node';
-import { HinMilProjectConfig, findScopeRoot } from './config';
+import { DIAGNOSTIC_LEVELS, DiagnosticLevel, HinMilProjectConfig, defaultSettings, findScopeRoot } from './config';
 import { ProjectChecker } from './services/projectChecker';
 import { loadProjectConfig } from './services/globalsLoader';
+import { FileDiagnostic, OutputOptions, formatCompact, formatStylish, formatSummary, formatTotal, severityName } from './cliOutput';
+import { describeCode, isDiagnosticCode } from './services/diagnosticCodes';
 import { FileSelection, addExtensions, globMatches, isSelectedFile, mergeFileSelection } from './services/fileSelection';
+
+const FORMATS = ['stylish', 'compact', 'json'] as const;
+type Format = typeof FORMATS[number];
 
 interface CliOptions {
   projectRoot: string;
   configPath?: string;
-  format: 'stylish' | 'json';
+  format: Format;
   inputs: string[];
   extensions: string[];
+  /** Report only these codes (empty: all of them). */
+  codes: number[];
+  ignoredCodes: number[];
+  /** Diagnostic levels of this run, on top of the project configuration. */
+  levels: Record<string, DiagnosticLevel>;
+  quiet: boolean;
+  maxWarnings?: number;
+  summary: boolean;
+  frame: boolean;
+  /** Undefined: colour when the output is a terminal. */
+  color?: boolean;
   help: boolean;
   version: boolean;
 }
@@ -22,6 +38,8 @@ export interface CliIo {
   cwd: string;
   stdout: (text: string) => void;
   stderr: (text: string) => void;
+  /** May the output be coloured?  Default: no. */
+  color?: boolean;
   /** Optional editor-compatible layer, primarily for embedded/test use. */
   settingsLayer?: unknown;
 }
@@ -30,14 +48,53 @@ function usage(): string {
   return [
     'Usage: hinmil [paths...] [options]',
     '',
-    'Options:',
-    '  --project <directory>   Project root (default: current directory)',
-    '  --config <file>         Explicit hinmil JSON or JS config',
-    '  --format <stylish|json> Output format (default: stylish)',
-    '  --ext <extension>       Add a file extension (repeatable)',
-    '  --help                  Show this help',
-    '  --version               Show the package version',
+    'What to check:',
+    '  --project <directory>     Project root (default: current directory)',
+    '  --config <file>           Explicit hinmil JSON or JS config',
+    '  --ext <extension>         Add a file extension (repeatable)',
+    '',
+    'What to report:',
+    '  --quiet                   Errors only',
+    '  --code <code,...>         Only these codes, e.g. --code 1001,1005 (repeatable)',
+    '  --ignore-code <code,...>  Everything but these codes (repeatable)',
+    '  --level <name>=<level>    Level of a diagnostic for this run, e.g.',
+    '                            --level missingSignatures=error (repeatable)',
+    '  --max-warnings <number>   Fail when there are more warnings than this',
+    '',
+    'How to show it:',
+    '  --format <stylish|compact|json>',
+    '                            With the source line (default), one line per',
+    '                            problem, or machine-readable',
+    '  --summary                 Count per code and per file, without the problems',
+    '  --no-frame                Leave the source lines out',
+    '  --color, --no-color       Colour, or not (default: only in a terminal)',
+    '',
+    '  --help, -h                Show this help',
+    '  --version, -v             Show the package version',
   ].join('\n');
+}
+
+function parseCodes(value: string, option: string): number[] {
+  return value.split(',').map(part => {
+    const code = Number(part.trim().replace(/^HM/i, ''));
+    if (!isDiagnosticCode(code)) throw new Error(`${option}: unknown code '${part.trim()}'`);
+    return code;
+  });
+}
+
+function parseLevel(value: string): [string, DiagnosticLevel] {
+  const [name, level] = value.split('=');
+  const configurable = Object.entries(defaultSettings.diagnostics)
+    .filter(([, fallback]) => DIAGNOSTIC_LEVELS.has(fallback as DiagnosticLevel))
+    .map(([key]) => key)
+    .filter(key => key !== 'trustAnnotations');
+  if (!configurable.includes(name)) {
+    throw new Error(`--level: unknown diagnostic '${name}' (expected one of ${configurable.join(', ')})`);
+  }
+  if (!DIAGNOSTIC_LEVELS.has(level as DiagnosticLevel)) {
+    throw new Error(`--level: '${name}' needs one of ${[...DIAGNOSTIC_LEVELS].join(', ')}, e.g. --level ${name}=error`);
+  }
+  return [name, level as DiagnosticLevel];
 }
 
 function parseArguments(args: string[], cwd: string): CliOptions {
@@ -46,39 +103,79 @@ function parseArguments(args: string[], cwd: string): CliOptions {
     format: 'stylish',
     inputs: [],
     extensions: [],
+    codes: [],
+    ignoredCodes: [],
+    levels: {},
+    quiet: false,
+    summary: false,
+    frame: true,
     help: false,
     version: false,
   };
+  const flags: Record<string, () => void> = {
+    '--help': () => { options.help = true; },
+    '-h': () => { options.help = true; },
+    '--version': () => { options.version = true; },
+    '-v': () => { options.version = true; },
+    '--quiet': () => { options.quiet = true; },
+    '--summary': () => { options.summary = true; },
+    '--no-frame': () => { options.frame = false; },
+    '--color': () => { options.color = true; },
+    '--no-color': () => { options.color = false; },
+  };
+  // Options with a value: what is missing without one, and what to do with it.
+  const valued: Record<string, [string, (value: string) => void]> = {
+    '--project': ['a directory', value => { options.projectRoot = path.resolve(cwd, value); }],
+    '--config': ['a file', value => { options.configPath = path.resolve(cwd, value); }],
+    '--ext': ['an extension', value => { options.extensions.push(value); }],
+    '--code': ['a code', value => { options.codes.push(...parseCodes(value, '--code')); }],
+    '--ignore-code': ['a code', value => { options.ignoredCodes.push(...parseCodes(value, '--ignore-code')); }],
+    '--level': ['a <name>=<level>', value => {
+      const [name, level] = parseLevel(value);
+      options.levels[name] = level;
+    }],
+    '--max-warnings': ['a number', value => {
+      if (!/^\d+$/.test(value)) throw new Error('--max-warnings requires a number');
+      options.maxWarnings = Number(value);
+    }],
+    '--format': ['a format', value => {
+      if (!FORMATS.includes(value as Format)) throw new Error("--format must be 'stylish', 'compact' or 'json'");
+      options.format = value as Format;
+    }],
+  };
   for (let index = 0; index < args.length; index++) {
     const argument = args[index];
-    if (argument === '--help' || argument === '-h') options.help = true;
-    else if (argument === '--version' || argument === '-v') options.version = true;
-    else if (argument === '--project') {
-      const value = args[++index];
-      if (!value) throw new Error('--project requires a directory');
-      options.projectRoot = path.resolve(cwd, value);
-    } else if (argument === '--config') {
-      const value = args[++index];
-      if (!value) throw new Error('--config requires a file');
-      options.configPath = path.resolve(cwd, value);
-    } else if (argument === '--ext') {
-      const value = args[++index];
-      if (!value) throw new Error('--ext requires an extension');
-      options.extensions.push(value);
-    } else if (argument === '--format') {
-      const value = args[++index];
-      if (value !== 'stylish' && value !== 'json') {
-        throw new Error("--format must be 'stylish' or 'json'");
-      }
-      options.format = value;
+    const [, name, inline] = /^(--[a-z-]+)=([^]*)$/.exec(argument) ?? [undefined, argument, undefined];
+    if (Object.keys(flags).includes(argument)) flags[argument]();
+    else if (Object.keys(valued).includes(name)) {
+      const [needed, apply] = valued[name];
+      const value = inline ?? args[++index];
+      if (!value) throw new Error(`${name} requires ${needed}`);
+      apply(value);
     } else if (argument.startsWith('-')) {
-      throw new Error(`Unknown option: ${argument}`);
+      throw new Error(`Unknown option: ${argument} (see hinmil --help)`);
     } else {
       options.inputs.push(path.resolve(cwd, argument));
     }
   }
   options.projectRoot = path.resolve(options.projectRoot);
   return options;
+}
+
+/** The project configuration with the `--level`s of this run on top. */
+function withLevels(config: HinMilProjectConfig, levels: CliOptions['levels']): HinMilProjectConfig {
+  if (Object.keys(levels).length === 0) return config;
+  return {
+    ...config,
+    settings: { ...config.settings, diagnostics: { ...config.settings?.diagnostics, ...levels } },
+  };
+}
+
+/** Does `--quiet`, `--code` or `--ignore-code` leave this diagnostic in? */
+function isReported({ severity, code }: Diagnostic, options: CliOptions): boolean {
+  if (options.quiet && (severity ?? DiagnosticSeverity.Error) !== DiagnosticSeverity.Error) return false;
+  if (options.codes.length > 0 && !options.codes.includes(Number(code))) return false;
+  return !options.ignoredCodes.includes(Number(code));
 }
 
 function loadExplicitConfig(filePath: string): HinMilProjectConfig {
@@ -161,20 +258,7 @@ function discoverFiles(
   return [...found].sort();
 }
 
-function severityName(severity?: DiagnosticSeverity): string {
-  switch (severity) {
-    case DiagnosticSeverity.Error: return 'error';
-    case DiagnosticSeverity.Warning: return 'warning';
-    case DiagnosticSeverity.Information: return 'information';
-    case DiagnosticSeverity.Hint: return 'hint';
-    default: return 'error';
-  }
-}
-
-function compareDiagnostics(
-  left: { file: string; diagnostic: Diagnostic },
-  right: { file: string; diagnostic: Diagnostic },
-): number {
+function compareDiagnostics(left: FileDiagnostic, right: FileDiagnostic): number {
   return left.file.localeCompare(right.file)
     || left.diagnostic.range.start.line - right.diagnostic.range.start.line
     || left.diagnostic.range.start.character - right.diagnostic.range.start.character
@@ -200,6 +284,7 @@ export function runCli(args: string[], io: CliIo = {
   cwd: process.cwd(),
   stdout: (text) => process.stdout.write(text),
   stderr: (text) => process.stderr.write(text),
+  color: process.stdout.isTTY === true && !process.env.NO_COLOR,
 }): number {
   let options: CliOptions;
   try {
@@ -240,8 +325,8 @@ export function runCli(args: string[], io: CliIo = {
       if (!checker) {
         checker = new ProjectChecker(scope, {
           config: scope === options.projectRoot
-            ? { ...config, files: selection }
-            : loadProjectConfig(scope),
+            ? { ...withLevels(config, options.levels), files: selection }
+            : withLevels(loadProjectConfig(scope), options.levels),
           settingsLayer: io.settingsLayer,
           warn: (message) => warnings.push(message),
         });
@@ -249,10 +334,15 @@ export function runCli(args: string[], io: CliIo = {
       }
       return checker;
     };
-    const diagnostics: Array<{ file: string; diagnostic: Diagnostic }> = [];
+    const diagnostics: FileDiagnostic[] = [];
+    let warningCount = 0;
     for (const file of files) {
       const result = checkerFor(file).checkFile(file);
-      for (const diagnostic of result.diagnostics) diagnostics.push({ file, diagnostic });
+      for (const diagnostic of result.diagnostics) {
+        if (diagnostic.severity === DiagnosticSeverity.Warning
+            && isReported(diagnostic, { ...options, quiet: false })) warningCount++;
+        if (isReported(diagnostic, options)) diagnostics.push({ file, diagnostic });
+      }
     }
     diagnostics.sort(compareDiagnostics);
 
@@ -271,16 +361,24 @@ export function runCli(args: string[], io: CliIo = {
       }, null, 2)}\n`);
     } else {
       for (const warning of warnings) io.stderr(`${warning}\n`);
-      for (const { file, diagnostic } of diagnostics) {
-        const relative = path.relative(options.projectRoot, file) || path.basename(file);
-        const position = diagnostic.range.start;
-        const code = diagnostic.code === undefined ? '' : ` HM${diagnostic.code}`;
-        io.stdout(`${relative}:${position.line + 1}:${position.character + 1} ${severityName(diagnostic.severity)}${code} ${diagnostic.message}\n`);
-      }
-      const errors = diagnostics.filter(({ diagnostic }) => diagnostic.severity === DiagnosticSeverity.Error).length;
-      io.stdout(`${diagnostics.length} problem${diagnostics.length === 1 ? '' : 's'} (${errors} error${errors === 1 ? '' : 's'})\n`);
+      const output: OutputOptions = {
+        projectRoot: options.projectRoot,
+        color: options.color ?? io.color ?? false,
+        frame: options.frame,
+        readSource: (file) => {
+          try { return fs.readFileSync(file, 'utf8'); } catch { return undefined; }
+        },
+      };
+      if (options.summary) io.stdout(formatSummary(diagnostics, describeCode, output));
+      else io.stdout(options.format === 'compact' ? formatCompact(diagnostics, output) : formatStylish(diagnostics, output));
+      io.stdout(formatTotal(diagnostics, files.length, output.color));
     }
-    return diagnostics.some(({ diagnostic }) => diagnostic.severity === DiagnosticSeverity.Error) ? 1 : 0;
+    const failed = diagnostics.some(({ diagnostic }) => (diagnostic.severity ?? DiagnosticSeverity.Error) === DiagnosticSeverity.Error);
+    if (options.maxWarnings !== undefined && warningCount > options.maxWarnings) {
+      io.stderr(`hinmil: ${warningCount} warning${warningCount === 1 ? '' : 's'}, more than --max-warnings ${options.maxWarnings}\n`);
+      return 1;
+    }
+    return failed ? 1 : 0;
   } catch (error) {
     io.stderr(`hinmil: ${error instanceof Error ? error.message : String(error)}\n`);
     return 2;
@@ -288,6 +386,11 @@ export function runCli(args: string[], io: CliIo = {
 }
 
 if (require.main === module) {
+  // `hinmil . | head`: the reader stops early.  That is no crash, and the
+  // exit code still tells the result.
+  process.stdout.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EPIPE') throw error;
+  });
   process.exitCode = runCli(process.argv.slice(2));
 }
 

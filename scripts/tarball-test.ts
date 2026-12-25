@@ -103,6 +103,16 @@ try {
   `], { cwd: project, encoding: 'utf8', env });
   assert(lsp.stdout.trim().split('\n').pop() === 'ok', `hinmil-lsp did not answer initialize: ${JSON.stringify(lsp.stdout + lsp.stderr)}`);
 
+  // A reader that stops early (`hinmil . | head`) is no crash.
+  const piped = spawnSync('node', ['-e', `
+    const p = require ('child_process').spawn ('node', [${JSON.stringify(path.join(packageDir, 'dist', 'cli.js'))}, '--help'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let err = '';
+    p.stdout.destroy ();
+    p.stderr.on ('data', (d) => { err += d; });
+    p.on ('close', (code) => { console.log (code === 0 && err === '' ? 'ok' : code + err); });
+  `], { cwd: project, encoding: 'utf8', env });
+  assert(piped.stdout.trim() === 'ok', `a closed pipe crashes the CLI: ${piped.stdout}${piped.stderr}`);
+
   console.log(`tarball-test: PASS (${path.basename(tarball)}, version ${version.stdout.trim()}, hinmil-lsp ok)`);
 } finally {
   fs.rmSync(work, { recursive: true, force: true });

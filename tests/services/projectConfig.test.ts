@@ -43,6 +43,16 @@ describe('loadProjectConfig', () => {
     expect(loadProjectConfig(root)).toEqual({});
   });
 
+  test('a key that only names sidecars leaves the project\'s own config file in charge', () => {
+    // A library: consumers read `sidecars`, its own check reads the file.
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'ui', hinmil: { sidecars: './ui.hm' } }));
+    expect(loadProjectConfig(root)).toEqual({ sidecars: './ui.hm' });
+    fs.writeFileSync(path.join(root, 'hinmil.config.json'), JSON.stringify({ globals: ['src/types.hm'] }));
+    expect(loadProjectConfig(root)).toEqual({ globals: ['src/types.hm'] });
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'ui', hinmil: { globals: ['./build/types.hm'] } }));
+    expect(loadProjectConfig(root)).toEqual({ globals: ['src/types.hm'] });
+  });
+
   test('reads the "hinmil" key from package.json', () => {
     fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({
       name: 'x',

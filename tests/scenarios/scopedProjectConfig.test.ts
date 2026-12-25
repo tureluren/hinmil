@@ -21,7 +21,7 @@ function write(rel: string, body: string): void {
 
 function lint(rels: string[]): string[] {
   let stdout = '';
-  runCli(rels, { cwd: ROOT, stdout: (t) => { stdout += t; }, stderr: () => {} });
+  runCli([...rels, '--format', 'compact'], { cwd: ROOT, stdout: (t) => { stdout += t; }, stderr: () => {} });
   return stdout.split('\n')
     .filter((l) => / error /.test(l))
     .map((l) => l.replace(/:(\d+):\d+ error /, ':$1 '));

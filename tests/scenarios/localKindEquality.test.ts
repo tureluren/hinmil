@@ -34,7 +34,7 @@ function lint(name: string, body: string): string[] {
   const rel = `${name}.js`;
   fs.writeFileSync(path.join(ROOT, rel), PRELUDE + body);
   let stdout = '';
-  runCli([rel], { cwd: ROOT, stdout: (t) => { stdout += t; }, stderr: () => {} });
+  runCli([rel, '--format', 'compact'], { cwd: ROOT, stdout: (t) => { stdout += t; }, stderr: () => {} });
   const preludeLines = PRELUDE.split('\n').length - 1;
   return stdout.split('\n')
     .filter((l) => / error /.test(l))

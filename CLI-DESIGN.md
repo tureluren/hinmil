@@ -13,7 +13,10 @@ text and background completion warming are not part of the CLI.
 ## Invocation
 
 ```text
-hinmil [paths...] [--project <directory>] [--config <file>] [--format stylish|json] [--ext <extension>]
+hinmil [paths...] [--project <directory>] [--config <file>] [--ext <extension>]
+       [--quiet] [--code <code,...>] [--ignore-code <code,...>]
+       [--level <name>=<level>] [--max-warnings <number>]
+       [--format stylish|compact|json] [--summary] [--no-frame] [--color|--no-color]
 ```
 
 - The project root defaults to the current working directory.
@@ -23,7 +26,11 @@ hinmil [paths...] [--project <directory>] [--config <file>] [--format stylish|js
   paths obey the same extension/include/exclude rules as discovered files.
 - `--ext` is repeatable and additively extends the effective extension list.
 - Files are checked sequentially because HinMil registries are process-global.
-- `--format stylish` is the human-readable default. `--format json` emits one
+- `--quiet`, `--code` and `--ignore-code` filter after checking, in every
+  format, and the exit status follows the filtered list. `--max-warnings`
+  counts before `--quiet`.
+- `--format stylish` is the human-readable default, `compact` prints one line
+  per problem, `--summary` counts per code and per file. `--format json` emits one
   stable JSON object containing checked files and diagnostics.
 - `--help` and `--version` do not run the checker.
 
@@ -56,9 +63,7 @@ ignored) and is an error when it is missing or malformed. The file selection
 (`files`) always comes from the project root's configuration or `--config`.
 
 Effective diagnostic settings are built from `defaultSettings`, followed by
-the project configuration's `settings`. Future setting-specific command-line
-flags, if introduced, apply last. The first release has no setting-specific
-CLI overrides.
+the project configuration's `settings`, followed by `--level`, in every scope.
 
 The checker honours all existing project fields, including `globals`,
 `overrides`, `typesDir`, and `settings`. It composes explicit/conventional
@@ -69,11 +74,15 @@ warnings. An explicitly selected unreadable or malformed config is a CLI error.
 
 ## Diagnostics and exit status
 
-Human output uses one-based positions:
+Human output uses one-based positions. `stylish` shows a block per problem
+(position, message, source line with a marker), `compact` one line:
 
 ```text
 path/to/file.js:3:8 error HM1001 message
 ```
+
+Colour is for terminals only and respects the `NO_COLOR` convention; `--color`
+and `--no-color` decide otherwise. `src/cliOutput.ts` does all formatting.
 
 Diagnostics are ordered by file, start position, severity, code, and message.
 JSON output retains the diagnostic code, severity, message and zero-based LSP
@@ -83,11 +92,12 @@ mode and are included in the JSON result.
 Exit codes:
 
 - `0`: checking completed and no error-severity diagnostics were found;
-- `1`: one or more error-severity diagnostics were found;
+- `1`: one or more error-severity diagnostics were found, or more warnings
+  than `--max-warnings`;
 - `2`: invalid arguments, an explicit configuration failure, an unreadable
   input, or an unexpected checker failure.
 
-Warnings, information and hints are reported but do not fail the first release.
+Warnings, information and hints are reported but do not fail by themselves.
 A source-level `::ignore-file`, line/function ignores, trust settings and all
 configured diagnostic severities retain their language-server semantics.
 

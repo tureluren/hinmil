@@ -75,6 +75,13 @@ export const DIAGNOSTIC_LEVELS: ReadonlySet<DiagnosticLevel> = new Set([
 export type DefinitionMode = 'auto' | 'always' | 'off';
 export const DEFINITION_MODES: ReadonlySet<DefinitionMode> = new Set(['auto', 'always', 'off']);
 
+/** Show the comment above a declaration on hover:
+ *  `'auto'` — yes, but leave JSDoc blocks to VS Code's built-in
+ *  TypeScript/JavaScript extension while that is active (it shows them in
+ *  its own hover); `'always'` — JSDoc blocks too; `'off'` — types only. */
+export type HoverDocumentationMode = 'auto' | 'always' | 'off';
+export const HOVER_DOCUMENTATION_MODES: ReadonlySet<HoverDocumentationMode> = new Set(['auto', 'always', 'off']);
+
 export interface HinMilSettings {
   diagnostics: {
     /** Master switch for all diagnostics. */
@@ -103,6 +110,8 @@ export interface HinMilSettings {
   };
   hover: {
     enabled: boolean;
+    /** Show the comment above the declaration (see HoverDocumentationMode). */
+    documentation: HoverDocumentationMode;
   };
   completion: {
     enabled: boolean;
@@ -207,6 +216,19 @@ export const DEFAULT_GLOBALS_FILES = ['globals.hm'] as const;
 /** Default directory for project-level npm package type stubs. */
 export const DEFAULT_TYPES_DIR = 'hm-types' as const;
 
+/** A `"hinmil"` key that only tells consumers where the types of a library
+ *  are.  It says nothing about checking the library itself, so it does not
+ *  hide that library's own `hinmil.config.json`. */
+function isLibraryConfig(config: object): boolean {
+  const keys = Object.keys(config);
+  return keys.length > 0 && keys.every(key => key === 'sidecars' || key === 'globals');
+}
+
+/** Is there a `hinmil.config.js` / `hinmil.config.json` in the directory? */
+function hasStandaloneConfig(rootDir: string): boolean {
+  return PROJECT_CONFIG_FILES.some(file => fs.existsSync(path.join(rootDir, file)));
+}
+
 /**
  * Load project-level configuration from `package.json` `"hinmil"` key,
  * or a standalone `hinmil.config.js` / `hinmil.config.json` file.
@@ -220,7 +242,8 @@ export function loadProjectConfig(rootDir: string): HinMilProjectConfig {
   try {
     const pkgPath = path.join(rootDir, 'package.json');
     const pkgJson = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
-    if (pkgJson['hinmil'] && typeof pkgJson['hinmil'] === 'object') {
+    if (pkgJson['hinmil'] && typeof pkgJson['hinmil'] === 'object'
+        && !(isLibraryConfig(pkgJson['hinmil']) && hasStandaloneConfig(rootDir))) {
       return pkgJson['hinmil'] as HinMilProjectConfig;
     }
   } catch { /* no package.json or no hinmil key */ }
@@ -256,9 +279,7 @@ export function loadProjectConfig(rootDir: string): HinMilProjectConfig {
  * inference engine just for this check.
  */
 export function hasProjectConfig(rootDir: string): boolean {
-  for (const configFile of PROJECT_CONFIG_FILES) {
-    if (fs.existsSync(path.join(rootDir, configFile))) return true;
-  }
+  if (hasStandaloneConfig(rootDir)) return true;
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf-8'));
     return pkg['hinmil'] !== undefined && typeof pkg['hinmil'] === 'object';
@@ -305,6 +326,7 @@ export const defaultSettings: HinMilSettings = {
   },
   hover: {
     enabled: true,
+    documentation: 'auto',
   },
   completion: {
     enabled: true,
@@ -410,6 +432,7 @@ function applySettingsLayer(s: HinMilSettings, layer: Record<string, unknown>, w
     for (const [k, v] of Object.entries(h)) {
       if (v === undefined || v === null) continue;
       if (k === 'enabled') s.hover.enabled = pickBool(v, s.hover.enabled, 'hover.enabled', warn);
+      else if (k === 'documentation') s.hover.documentation = pickEnum(v, s.hover.documentation, HOVER_DOCUMENTATION_MODES, 'hover.documentation', warn);
       else warn(`[hinmil] Unknown settings key 'hover.${k}'; ignoring.`);
     }
   }

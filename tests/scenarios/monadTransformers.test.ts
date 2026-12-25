@@ -32,14 +32,14 @@ function lint(name: string, source: string): string[] {
   fs.mkdirSync(path.join(ROOT, 'src/scenario'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, rel), source);
   let stdout = '';
-  runCli([rel, '--project', '.'], { cwd: ROOT, stdout: (t) => { stdout += t; }, stderr: () => {} });
+  runCli([rel, '--project', '.', '--format', 'compact'], { cwd: ROOT, stdout: (t) => { stdout += t; }, stderr: () => {} });
   return stdout.split('\n').filter((l) => / error /.test(l)).map((l) => l.replace(/^\S+ error /, ''));
 }
 
 /** Lint fixture files as they are. */
 function lintFixture(...rels: string[]): string[] {
   let stdout = '';
-  runCli([...rels, '--project', '.'], { cwd: ROOT, stdout: (t) => { stdout += t; }, stderr: () => {} });
+  runCli([...rels, '--project', '.', '--format', 'compact'], { cwd: ROOT, stdout: (t) => { stdout += t; }, stderr: () => {} });
   return stdout.split('\n').filter((l) => / error /.test(l));
 }
 

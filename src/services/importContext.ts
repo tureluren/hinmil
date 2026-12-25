@@ -30,7 +30,7 @@ import {
   mergeGlobalState,
   bumpTypeVarCounterTo,
 } from '../registries/session';
-import { resolveImportSpecifier, resolveTypeDirectiveSpecifier, parseHmSource, parseHmSourceRaw, parseHmTypeAliases, parseJsTypeAliases, findHmSidecarPaths, isBareSpecifier, getBarePackageName, conventionalStubRelPaths, hmCompanionPackageName, collectInlinePackageAnnotations, isInlineAnnotatedPackageModule, InlinePackageScan, runtimeExportNamesCache, findPackageGlobalsPaths, findPackageJson, isAssetImportSpecifier } from './files';
+import { resolveImportSpecifier, resolveTypeDirectiveSpecifier, parseHmSource, parseHmSourceRaw, parseHmTypeAliases, parseJsTypeAliases, findHmSidecarPaths, isBareSpecifier, getBarePackageName, conventionalStubRelPaths, hmCompanionPackageName, collectInlinePackageAnnotations, isInlineAnnotatedPackageModule, packageModulePaths, jsTypeNamesAsGlobals, wrapHmSource, InlinePackageScan, runtimeExportNamesCache, findPackageGlobalsPaths, findPackageJson, isAssetImportSpecifier } from './files';
 import { isFile, clearFsProbeCache } from './fsProbe';
 import { timeSidecarStage } from './sidecarPerf';
 import { getModuleReps, setModuleReps } from '../infer/moduleReps';
@@ -259,6 +259,8 @@ interface SidecarArtifacts {
   exports?: Map<string, Scheme>;
   /** `parseHmTypeAliases` result. */
   aliasData?: ReturnType<typeof parseHmTypeAliases>;
+  /** The same for a package's globals file, where function types count too. */
+  globalAliasData?: ReturnType<typeof parseHmTypeAliases>;
   /** `parseJsTypeAliases` result (type names of an imported JS module). */
   jsAliasData?: ReturnType<typeof parseHmTypeAliases>;
   /** `// ::types` specifiers of an imported JS module. */
@@ -396,6 +398,7 @@ export class ImportInferenceContext {
     // hide files created since.
     clearFsProbeCache();
     this.importTypeAliasCache.clear();
+    this.globalPackageTypes = null;
     this.projectRoot = root;
     this.packageOverrides = cfg.overrides ?? {};
     if (cfg.typesDir) this.typesDir = cfg.typesDir;
@@ -452,6 +455,40 @@ export class ImportInferenceContext {
       }
     }
     return out;
+  }
+
+  /**
+   * The packages that the globals file names with `::types` and that keep
+   * their types in their own JavaScript: the entry module of each.  A package
+   * with a sidecar is in {@link collectGlobalDirectiveSidecarPaths}.
+   */
+  private globalDirectivePackageEntries(): string[] {
+    if (!this.globalsSource || !this.globalsFilePath) return [];
+    const fromUri = pathToFileURL(this.globalsFilePath).href;
+    return extractTypeDirectives(this.globalsSource)
+      .filter(isBareSpecifier)
+      .map(specifier => resolveTypeDirectiveSpecifier(specifier, fromUri))
+      .filter((entry): entry is string => entry !== null
+        && findHmSidecarPaths(entry).length === 0 && isInlineAnnotatedPackageModule(entry));
+  }
+
+  /** The type names of those packages, as the text of a globals file.  Read
+   *  once: every inference asks for it. */
+  private globalPackageTypes: string[] | null = null;
+
+  private packageTypesForGlobals(): string[] {
+    if (this.globalPackageTypes) return this.globalPackageTypes;
+    const parts: string[] = [];
+    for (const entry of this.globalDirectivePackageEntries()) {
+      for (const file of [...packageModulePaths(entry), ...findPackageGlobalsPaths(entry, this.logger)]) {
+        const art = this.getSidecarArtifacts(file);
+        if (!art) continue;
+        const text = file.endsWith('.hm') ? wrapHmSource(art.source) : jsTypeNamesAsGlobals(art.source);
+        if (text !== '') parts.push(text);
+      }
+    }
+    this.globalPackageTypes = parts;
+    return parts;
   }
 
   /**
@@ -527,9 +564,7 @@ export class ImportInferenceContext {
    */
   getProjectGlobalsAddendum(): string | null {
     const sidecarPaths = this.collectGlobalDirectiveSidecarPaths();
-    if (sidecarPaths.length === 0) return null;
-    const { wrapHmSource } = require('./files') as typeof import('./files');
-    const parts: string[] = [];
+    const parts: string[] = [...this.packageTypesForGlobals()];
     for (const p of sidecarPaths) {
       try {
         const docUri = pathToFileURL(p).href;
@@ -755,6 +790,8 @@ export class ImportInferenceContext {
 
   /** Invalidate all cached data for a single file. */
   invalidateFileCache(uri: string): void {
+    // An edit in the project itself changes nothing about the packages.
+    if (uri.includes('/node_modules/')) this.globalPackageTypes = null;
     this.importTypeAliasCache.clear();
     this.evictEntry(uri);
     this.lruOrder.delete(uri);
@@ -983,7 +1020,6 @@ export class ImportInferenceContext {
   private prepareRegistration(source: string, wrapAliases: boolean): PreparedRegistration {
     const { buildAnnotationMap, extractConstraintDirectives, extractDataDirectives } = require('../commentParser') as typeof import('../commentParser');
     const { expandAliases, buildDeclaredTypeParamMap } = require('../infer/annotations') as typeof import('../infer/annotations');
-    const { wrapHmSource } = require('./files') as typeof import('./files');
     const { parseConstraintDirective } = require('../registries/constraintRegistry') as typeof import('../registries/constraintRegistry');
     const wrapped = wrapAliases ? wrapHmSource(source) : source;
     const annotations = buildAnnotationMap(wrapped);
@@ -1231,7 +1267,6 @@ export class ImportInferenceContext {
     // Lazy require to avoid load-time cycles.
     const { extractAnnotations } = require('../commentParser') as typeof import('../commentParser');
     const { extractImportSpecifiers } = require('./files') as typeof import('./files');
-    const { wrapHmSource } = require('./files') as typeof import('./files');
 
     const addFromText = (text: string, origin: string, sourcePath: string | null, isHm: boolean): void => {
       // For .hm files we wrap the source so the JS comment-parser can read
@@ -1296,6 +1331,12 @@ export class ImportInferenceContext {
     for (const sidecarPath of this.collectGlobalDirectiveSidecarPaths()) {
       const text = readFileText(sidecarPath);
       if (text) addFromText(text, '<globals ::types>', sidecarPath, true);
+    }
+    for (const entry of this.globalDirectivePackageEntries()) {
+      for (const file of [...packageModulePaths(entry), ...findPackageGlobalsPaths(entry, this.logger)]) {
+        const text = readFileText(file);
+        if (text) addFromText(text, '<globals ::types>', file, file.endsWith('.hm'));
+      }
     }
 
     // 3. Per-import sidecars + per-type-directive sidecars.
@@ -1656,7 +1697,6 @@ export class ImportInferenceContext {
    */
   createTypeDirectiveResolver(fromUri: string): TypeDirectiveResolver {
     return (specifier: string): string | null => {
-      const { wrapHmSource } = require('./files') as typeof import('./files');
 
       const readFile = (filePath: string): string | null => {
         const fileUri = pathToFileURL(filePath).href;
@@ -1818,6 +1858,15 @@ export class ImportInferenceContext {
         mergeParsed(art.aliasData, asOverride);
       };
 
+      const mergeGlobalTypes = (filePath: string): void => {
+        const art = this.getSidecarArtifacts(filePath);
+        if (!art) return;
+        if (art.globalAliasData === undefined) {
+          art.globalAliasData = timeSidecarStage('alias', () => parseHmTypeAliases(art.source, { functionTypes: true }));
+        }
+        mergeParsed(art.globalAliasData, false);
+      };
+
       const mergeParsed = (parsed: ReturnType<typeof parseHmTypeAliases>, asOverride: boolean): void => {
         if (parsed.aliases.size === 0
             && parsed.constructors.size === 0
@@ -1911,6 +1960,11 @@ export class ImportInferenceContext {
           art.importSpecifiers = extractImportModuleSpecifiers(art.source);
         }
         for (const nested of art.importSpecifiers) mergeEdge(nested);
+        // The types a package shares between its own modules
+        // (`hinmil.globals`): its signatures use them without a directive.
+        if (isUnderNodeModules(targetPath)) {
+          for (const globalsPath of findPackageGlobalsPaths(targetPath, this.logger)) mergeGlobalTypes(globalsPath);
+        }
       };
 
       // Walk a single specifier from a given file.  Collects sidecars and

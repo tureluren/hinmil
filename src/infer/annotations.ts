@@ -20,6 +20,11 @@ import {
   prettyTypeToString,
   collectVarNames,
   getReturnType,
+  TRecord,
+  T_MERGE,
+  T_PARTIAL,
+  tUnion,
+  tUndefined,
   T_UNION,
   T_FUNCTION,
   isAppliedFunction,
@@ -850,6 +855,25 @@ function substituteVarsByName(t: Type, mapping: Map<string, Type>): Type {
 export type AliasExpansionMemo = Map<string, Type>;
 
 /**
+ * `{ ...BaseProps, tone :: Tone }`: one record with the fields of the named
+ * ones and its own, where a later field wins.  Null when an argument is not a
+ * record (yet), or when no name is involved: a `Merge` of row variables is
+ * reduced at the call (`applyMergeReduction`).
+ */
+function joinNamedRecords(args: Type[], expand: (t: Type) => Type): TRecord | null {
+  if (!args.some(a => a.tag === 'TCon' && /^[A-Z]/.test(a.name) && a.name !== T_MERGE)) return null;
+  const joined: TRecord = { tag: 'TRecord', fields: {} };
+  for (const arg of args) {
+    const record = expand(arg);
+    if (record.tag !== 'TRecord' || (joined.rest && record.rest)) return null;
+    Object.assign(joined.fields, record.fields);
+    if (record.labelFields?.length) joined.labelFields = [...(joined.labelFields ?? []), ...record.labelFields];
+    if (record.rest) joined.rest = record.rest;
+  }
+  return joined;
+}
+
+/**
  * Recursively expand type aliases in a type.
  * - Non-polymorphic: `TCon(aliasName, [])` → aliased type
  * - Polymorphic: `TCon(aliasName, [arg1, arg2])` → aliased type with vars substituted
@@ -869,6 +893,19 @@ export function expandAliases(
   outerVars?: Map<string, TVar>,
 ): Type {
   return mapType(t, n => {
+    if (n.tag === 'TCon' && n.name === T_MERGE) {
+      const joined = joinNamedRecords(n.args, arg => expandAliases(typeAliases, arg, expanding, aliasVars, memo, outerVars));
+      if (joined) return joined;
+    }
+    // `Partial Settings`: the same record, every field may be left out.
+    if (n.tag === 'TCon' && n.name === T_PARTIAL && n.args.length === 1 && !typeAliases.has(T_PARTIAL)) {
+      const whole = expandAliases(typeAliases, n.args[0], expanding, aliasVars, memo, outerVars);
+      if (whole.tag === 'TRecord') {
+        const fields: Record<string, Type> = {};
+        for (const [key, type] of Object.entries(whole.fields)) fields[key] = tUnion([type, tUndefined]);
+        return { ...whole, fields, alias: undefined };
+      }
+    }
     if (n.tag !== 'TCon' || !typeAliases.has(n.name)) return undefined;
     if (expanding.has(n.name)) return n; // break the cycle
     const aliasedType = typeAliases.get(n.name)!;
@@ -1509,6 +1546,9 @@ export const BUILTIN_TYPE_NAMES = new Set([
   // to type combinators like `QueryTag#concat` whose result row + param
   // are the structural union of both operands.
   'Merge',
+  // `Partial Settings`: the record with every field optional, resolved by
+  // `expandAliases`.
+  T_PARTIAL,
   // `Awaited a` is a reserved marker (like TypeScript's `Awaited<T>`):
   // reduced after a call to `x` when `a` is `Promise e x`, else to `a` —
   // see `applyAwaitedReduction` in `src/infer/call-rows.ts`.

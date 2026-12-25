@@ -1,7 +1,7 @@
 {
   "name": "hinmil",
   "displayName": "HinMil — Haskell-like types for JavaScript",
-  "version": "0.4.3",
+  "version": "0.5.0",
   "description": "Type-checking JavaScript with Haskell-like comments: errors while you type, no build step",
   "publisher": "hinmil",
   "icon": "images/icon.png",
@@ -325,6 +325,18 @@
           "default": true,
           "order": 11,
           "description": "Show inferred types on hover."
+        },
+        "hinmil.hover.documentation": {
+          "type": "string",
+          "default": "auto",
+          "enum": ["auto", "always", "off"],
+          "enumDescriptions": [
+            "Show it, but leave JSDoc blocks (/** … */) to VS Code's built-in TypeScript/JavaScript extension while that is active, because it already shows them.",
+            "Show JSDoc blocks too (you may see them twice).",
+            "Show types only."
+          ],
+          "order": 11,
+          "description": "Show the comment above a declaration on hover, below the type, also for names imported from another file."
         },
         "hinmil.completion.enabled": {
           "type": "boolean",

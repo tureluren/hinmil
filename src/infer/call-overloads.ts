@@ -24,6 +24,8 @@ import {
   isNumLitName,
   kvName,
   collectVarNames,
+  isTuple,
+  isAnyType,
   T_TUPLE,
   T_SPREAD_ARRAY,
   T_UNION,
@@ -824,6 +826,27 @@ export function tryInferOverloadedCall(
       const score = new Map<number, number>();
       for (const a of accepted) score.set(a.branchIndex, concretisations(expandedBranches[a.branchIndex]));
       accepted.sort((x, y) => (score.get(x.branchIndex)! - score.get(y.branchIndex)!));
+    }
+  }
+
+  // An argument of unknown type (an unannotated parameter, or `Any`) accepts every
+  // branch, also the special case for `null` or for a function.  A branch that
+  // takes any value there says nothing about it, so that one goes first:
+  // `initial => useState (initial)` must not make `initial` a `Null`.
+  if (accepted.length > 1) {
+    const isUnknown = (arg: AstNode): boolean => {
+      if (arg.type !== 'Identifier' && arg.type !== 'MemberExpression') return false;
+      let type: Type | undefined;
+      speculate(engine, () => { type = engine.subst.apply(engine.inferExpression(arg, env)); });
+      return type !== undefined && (type.tag === 'TVar' || isAnyType(type));
+    };
+    const unknown = (node.arguments as AstNode[]).flatMap((arg, i) => (isUnknown(arg) ? [i] : []));
+    if (unknown.length > 0) {
+      const special = (branch: Type & { tag: 'TFun' }): number => {
+        const params = branch.param.tag === 'TCon' && isTuple(branch.param) ? branch.param.args : [branch.param];
+        return unknown.filter(i => params[i]?.tag !== 'TVar').length;
+      };
+      accepted.sort((x, y) => special(expandedBranches[x.branchIndex]) - special(expandedBranches[y.branchIndex]));
     }
   }
 

@@ -1,6 +1,6 @@
 {
   "name": "hinmil",
-  "version": "0.4.3",
+  "version": "0.5.0",
   "description": "Type-checking JavaScript with Haskell-like comments: errors while you type, no build step. Command-line checker and language server",
   "license": "MIT",
   "author": "Rafael Tureluren",
@@ -26,7 +26,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "prepack": "npm --prefix ../.. run build && rm -rf dist hm-types-builtin schemas && cp -R ../../dist dist && rm -f dist/extension.js dist/extension.js.map dist/extension.d.ts dist/extension.d.ts.map && cp -R ../../hm-types-builtin hm-types-builtin && cp -R ../../schemas schemas && cp ../../README.md README.md && cp ../../LICENSE LICENSE"
+    "prepack": "npm --prefix ../.. run build && rm -rf dist hm-types-builtin schemas && cp -R ../../dist dist && chmod +x dist/cli.js && rm -f dist/extension.js dist/extension.js.map dist/extension.d.ts dist/extension.d.ts.map && cp -R ../../hm-types-builtin hm-types-builtin && cp -R ../../schemas schemas && cp ../../README.md README.md && cp ../../LICENSE LICENSE"
   },
   "keywords": [
     "hindley-milner",

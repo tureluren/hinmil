@@ -60,6 +60,7 @@ import { getCodeActions, CodeActionContext } from './services/codeActions';
 import { getDocumentSymbols, DocumentSymbolContext } from './services/documentSymbols';
 import { collectReferences } from './services/references';
 import { findCodeDefinition, CodeDefinition } from './services/definitions';
+import { findDocumentation, withDocumentation } from './services/documentation';
 import { ImportInferenceContext } from './services/importContext';
 import { provideSignatureHelp } from './services/signatureHelp';
 import { canShortCircuit } from './services/shortCircuit';
@@ -103,7 +104,9 @@ let globalsGeneration = 0;
 
 function publishDiagnostics(uri: string, diagnostics: Diagnostic[]): void {
   lastPublishedDiagnostics.set(uri, diagnostics);
-  connection.sendDiagnostics({ uri, diagnostics });
+  // The version lets a client drop the answer to a text it has replaced.
+  const version = documents.get(uri)?.version;
+  connection.sendDiagnostics(version === undefined ? { uri, diagnostics } : { uri, version, diagnostics });
 }
 
 // ---------------------------------------------------------------------------
@@ -420,7 +423,7 @@ connection.onInitialize((params: InitializeParams): InitializeResult => {
     },
     serverInfo: {
       name: 'hinmil',
-      version: '0.4.3',
+      version: '0.5.0',
     },
   };
 });
@@ -1470,7 +1473,7 @@ connection.onHover((params: HoverParams): Hover | null => {
     scopeType = buildScopeSeedType(result, result.substitution, bestStart, bestEnd);
   }
 
-  return reflowHover(buildHover({
+  const hover = reflowHover(buildHover({
     source, offset, result, bestType, rawBestType, bestStart, arrayShift,
     scopeType,
     inferredTypeStyle: docSettings.display.typeVariables,
@@ -1480,6 +1483,12 @@ connection.onHover((params: HoverParams): Hover | null => {
     getImportedRawSignature: (spec, name, fromUri) => importCtx.getImportedRawSignature(spec, name, fromUri),
     findTypeDefinitions: (name) => importCtx.findTypeDefinitions(name, params.textDocument.uri, source, globalsSource, globalsFilePaths[0] ?? null),
     positionAt: (o: number) => doc.positionAt(o),
+  }));
+  const { documentation } = docSettings.hover;
+  if (!hover || documentation === 'off' || isOffsetInComment(source, offset)) return hover;
+  return withDocumentation(hover, findDocumentation(source, params.textDocument.uri, offset, {
+    readSource: readSourceForDefinition,
+    skipJSDoc: documentation === 'auto' && typescriptLanguageFeaturesActive,
   }));
 });
 
