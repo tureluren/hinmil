@@ -61,8 +61,10 @@ All notable changes to HinMil are listed here. The project follows
   as well.
 - A callback in a list of records knows its parameters:
   `[{ text: row => row.nme }]` where `[Column Row]` is asked now reports that
-  `nme` does not exist. Outside a list this was reported already. This can
-  bring up mistakes that went unnoticed before.
+  `nme` does not exist. The same goes for a list of functions
+  (`[row => row.nme]` for `[Row -> String]`) and for a list inside an object
+  (`{ columns: [{ text: row => row.nme }] }`). Outside a list this was
+  reported already. This can bring up mistakes that went unnoticed before.
 - `hinmil . | head` no longer ends in a stack trace.
 - Published diagnostics carry the version of the document they belong to.
 - `Object.entries` of an unknown value gives pairs: comparing the key with a

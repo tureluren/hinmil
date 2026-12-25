@@ -124,4 +124,52 @@ describe('a component library', () => {
     expect(messages(source('row.nme', 'row.points'))).toEqual([expect.stringContaining("'nme'")]);
     expect(messages(source('row.name', 'row.point'))).toEqual([expect.stringContaining("'point'")]);
   });
+
+  test('so does a function in a list, and a list inside a record or a prop', () => {
+    const source = (inList: string, inRecord: string, inProp: string): string => `
+      // Row :: { name :: String }
+      // Column :: { key :: String, render :: a -> String }
+      // TableProps :: { columns :: [Column a], rows :: [a], marks :: [a -> Boolean] | Undefined }
+
+      // texts :: [Row -> String]
+      export const texts = [row => row.name, row => ${inList}];
+      // table :: { title :: String, columns :: [Column Row] | Undefined }
+      export const table = { title: "Teams", columns: [{ key: "name", render: row => ${inRecord} }] };
+      // Table :: TableProps -> ReactElement
+      const Table = ({ columns, rows }) => <p>{rows.map(row => columns.map(c => c.render(row)))}</p>;
+      // Head :: { columns :: [Column Row] } -> ReactElement
+      const Head = ({ columns }) => <p>{columns.length}</p>;
+      // Page :: { rows :: [Row] } -> ReactElement
+      export const Page = ({ rows }) => (
+        <>
+          <Head columns={[{ key: "name", render: row => ${inProp} }]} />
+          <Table columns={[{ key: "name", render: row => row.name }]} marks={[row => row.name === "x", () => true]} rows={rows} />
+        </>
+      );`;
+    expect(messages(source('row.name', 'row.name', 'row.name'))).toEqual([]);
+    expect(messages(source('row.nme', 'row.name', 'row.name'))).toEqual([expect.stringContaining("'nme'")]);
+    expect(messages(source('row.name', 'row.nme', 'row.name'))).toEqual([expect.stringContaining("'nme'")]);
+    expect(messages(source('row.name', 'row.name', 'row.nme'))).toEqual([expect.stringContaining("'nme'")]);
+  });
+
+  test('a list whose row type is not known yet does not settle it by its first callback', () => {
+    expect(messages(`
+      // Row :: { name :: String, marks :: [String] }
+      // Content :: ReactElement | String | Number | Undefined | [Content]
+      // Column :: { key :: String, render :: (a -> Content) | Undefined }
+      // nameOf :: Row -> String
+      const nameOf = row => row.name;
+      // Table :: { columns :: [Column a], rows :: [a] } -> ReactElement
+      const Table = ({ columns, rows }) => <p>{columns.length + rows.length}</p>;
+      // Page :: { rows :: [Row] } -> ReactElement
+      export const Page = ({ rows }) => (
+        <Table
+          columns={[
+            { key: "name", render: row => (row.marks.length === 0 ? row.name : <b>{row.name + "!"}</b>) },
+            { key: "text", render: row => nameOf(row) }
+          ]}
+          rows={rows}
+        />
+      );`)).toEqual([]);
+  });
 });

@@ -52,7 +52,7 @@ import {
   containsForall,
   tLabelVar,
 } from '../hm/types';
-import { TypeEnv, instantiate} from '../hm/env';
+import { TypeEnv, freeTypeVarsInType, instantiate} from '../hm/env';
 import { unify, UnificationError } from '../hm/unify';
 import { isHiddenPropertyOffset, isBuiltinType} from '../registries/methodRegistry';
 import { isDataType, getDataType} from '../registries/dataTypeRegistry';
@@ -902,6 +902,10 @@ function widenRecordBranches(a: TRecord, b: TRecord): TRecord {
   return widened;
 }
 
+function isFunctionLiteral(node: AstNode): boolean {
+  return node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression';
+}
+
 function hasSpreadElementBelow(node: estree.ArrayExpression): boolean {
   for (const e of node.elements) {
     if (e !== null && (e as AstNode).type === 'SpreadElement') return true;
@@ -1129,11 +1133,13 @@ export function inferArrayExpression(engine: InferenceEngine, node: estree.Array
       // Skip forwarding the (free) shared TVar to literal inference too —
       // it would just bind the TVar to the first literal's type and then
       // the next literal would fail unification against it.
-      // An object literal gets it as well when one shape is asked, so that a
-      // callback in it knows its parameters before its body is read:
-      // `[{ text: row => row.nme }]` for `[Column Row]`.
-      const isRecordElem = !!resolved && (elem as AstNode).type === 'ObjectExpression'
-        && engine.subst.apply(perElemExpected).tag === 'TRecord';
+      // An object or function literal gets it as well when one shape is asked,
+      // so that a callback knows its parameters before its body is read:
+      // `[{ text: row => row.nme }]` for `[Column Row]`, `[row => row.nme]`
+      // for `[Row -> String]`.
+      const askedShape = resolved ? engine.subst.apply(perElemExpected).tag : undefined;
+      const isRecordElem = (askedShape === 'TRecord' && (elem as AstNode).type === 'ObjectExpression')
+        || (askedShape === 'TFun' && isFunctionLiteral(elem as AstNode));
       const t = (isLiteralElem || isRecordElem) && !elemTypeIsFreeTVar
         ? inferExpressionWithExpected(engine, elem as AstNode, env, perElemExpected)
         : inferExpression(engine, elem, env);
@@ -1318,6 +1324,27 @@ export function inferObjectExpression(engine: InferenceEngine, node: estree.Obje
     if (!members.some(m => m.tag === 'TLabel' && m.kind === 'lit')) return undefined;
     return tUnion(members);
   };
+  // A list literal gets the expected field type when that is a list of
+  // records or of functions (`{ columns: [{ text: row => row.name }] }`), for
+  // the callbacks in it.  Only when that type is known completely: with a
+  // variable still open (`{ columns :: [Column a], rows :: [a] }`, where `rows`
+  // comes later) a callback would settle it by what it happens to read first.
+  const expectedListField = (key: string): Type | undefined => {
+    if (!expectedType) return undefined;
+    if (expectedFields === undefined) {
+      const r = engine.maybeExpandAlias(engine.subst.apply(expectedType));
+      expectedFields = r.tag === 'TRecord' ? r.fields : null;
+    }
+    if (!expectedFields || !(key in expectedFields)) return undefined;
+    const field = engine.maybeExpandAlias(engine.subst.apply(expectedFields[key]));
+    const lists = (field.tag === 'TCon' && field.name === T_UNION ? field.args : [field])
+      .map(m => engine.maybeExpandAlias(engine.subst.apply(m)))
+      .filter((m): m is Extract<Type, { tag: 'TCon' }> => m.tag === 'TCon' && m.name === T_ARRAY && m.args.length === 1);
+    if (lists.length !== 1) return undefined;
+    const element = expandAliases(engine.typeAliases, engine.subst.apply(lists[0].args[0]), undefined, engine.typeAliasVars);
+    if (element.tag !== 'TRecord' && element.tag !== 'TFun') return undefined;
+    return freeTypeVarsInType(element).size === 0 ? lists[0] : undefined;
+  };
   // A nested object literal gets the expected field type when that is a
   // record (or `Record | Undefined`), like an object literal argument does
   // (`drawerProps={{ position: "left", onClose: () => close () }}`): its
@@ -1461,11 +1488,11 @@ export function inferObjectExpression(engine: InferenceEngine, node: estree.Obje
           engine.recordNodeType(prop, expectedField);
           continue;
         }
-        const isFunctionLiteral = prop.value.type === 'ArrowFunctionExpression' || prop.value.type === 'FunctionExpression';
-        const functionField = isFunctionLiteral ? expectedFunctionField(keyName) : undefined;
+        const functionField = isFunctionLiteral(prop.value as AstNode) ? expectedFunctionField(keyName) : undefined;
         const isStringLiteral = isStringLiteralChoice(prop.value as AstNode);
         const literalField = isStringLiteral ? expectedLiteralField(keyName) : undefined;
-        const recordField = prop.value.type === 'ObjectExpression' ? expectedRecordField(keyName) : undefined;
+        const recordField = prop.value.type === 'ObjectExpression' ? expectedRecordField(keyName)
+          : prop.value.type === 'ArrayExpression' ? expectedListField(keyName) : undefined;
         const valueType = functionField
           ? engine.inferExpressionWithExpected(prop.value, env, functionField)
           : literalField
