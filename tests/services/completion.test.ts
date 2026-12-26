@@ -15,6 +15,7 @@ import {
   getAnnotationTypeCompletions,
   getDirectiveCompletions,
   getJSXPropCompletions,
+  getJSXAttrValueCompletions,
   getJSXComponentCompletions,
   getJSXStyleKeyCompletions,
   findJsxOpeningTagContext,
@@ -2417,6 +2418,71 @@ const UI = { Badge };
       expect(findJsxOpeningTagContext(closed, closed.length)).toBeNull();
       const cmp = `${defs}const el2 = 1 < 2; c`;
       expect(findJsxOpeningTagContext(cmp, cmp.length)).toBeNull();
+    });
+  });
+
+  describe('getJSXAttrValueCompletions', () => {
+    const toned = `
+// Tone :: "plain" | "market" | "arrow-left"
+// Panel :: { tone :: Tone | Undefined, size :: "small" | "large", title :: String } -> ReactElement
+const Panel = ({ tone, size, title }) => <section className={tone}>{title}{size}</section>;
+const pick = x => x;
+const busy = true;
+`;
+    function valueItems(fixture: string) {
+      resetTypeVarCounter();
+      const full = toned + fixture;
+      const offset = full.lastIndexOf('¦');
+      const source = full.replace('¦', '');
+      const items = getJSXAttrValueCompletions(source, offset, 'file:///test.jsx', makeCtx());
+      return { source, items, labels: items && items.map(i => i.label) };
+    }
+    const tones = ['arrow-left', 'market', 'plain'];
+
+    test('offers the literals of an alias, between empty quotes and while typing', () => {
+      expect(valueItems('const el = <Panel tone="¦" />;').labels).toEqual(tones);
+      expect(valueItems("const el = <Panel tone='¦' />;").labels).toEqual(tones);
+      expect(valueItems('const el = <Panel title="x" tone="ma¦" size="small" />;').labels).toEqual(tones);
+      expect(valueItems('const el = <Panel size="¦" />;').labels).toEqual(['large', 'small']);
+    });
+
+    test('works before the string and the tag are closed, and over several lines', () => {
+      expect(valueItems('const el = <Panel tone="¦').labels).toEqual(tones);
+      expect(valueItems('const el = (\n  <Panel\n    title="x"\n    tone="¦"\n  >\n    <b>hi</b>\n  </Panel>\n);').labels).toEqual(tones);
+      expect(valueItems('const el = <p>don\'t <Panel tone="¦" /></p>;').labels).toEqual(tones);
+    });
+
+    test('looks past earlier props that hold elements and functions', () => {
+      const before = 'const el = <Panel\n  title={pick(<b>x, y</b>)}\n  onPick={x => pick(x)}\n  ';
+      expect(valueItems(`${before}tone="¦"\n/>;`).labels).toEqual(tones);
+      expect(findJsxOpeningTagContext(`${before}to`, before.length + 2)).toMatchObject({ tagName: 'Panel' });
+    });
+
+    test('works in an expression container, only where the string is the value', () => {
+      expect(valueItems('const el = <Panel tone={"¦"} />;').labels).toEqual(tones);
+      expect(valueItems('const el = <Panel tone={busy ? "plain" : "¦"} />;').labels).toEqual(tones);
+      expect(valueItems('const el = <Panel tone={pick("¦")} />;').labels).toBeNull();
+      expect(valueItems('const el = <Panel tone={busy === "¦"} />;').labels).toBeNull();
+    });
+
+    test('replaces the whole value, hyphens included', () => {
+      const { source, items } = valueItems('const el = <Panel tone="arrow-¦right" />;');
+      const edit = items!.find(i => i.label === 'arrow-left')!.textEdit as { range: { start: { line: number; character: number }; end: { character: number } }; newText: string };
+      const line = source.split('\n')[edit.range.start.line];
+      expect(line.slice(edit.range.start.character, edit.range.end.character)).toBe('arrow-right');
+      expect(edit.newText).toBe('arrow-left');
+    });
+
+    test('a free string has no suggestions; outside a value it is not our turn', () => {
+      expect(valueItems('const el = <Panel title="¦" />;').labels).toEqual([]);
+      expect(valueItems('const el = <Panel tone="plain" ¦/>;').labels).toBeNull();
+      expect(valueItems('const s = "¦";').labels).toBeNull();
+    });
+
+    test('a prop with literals is inserted with quotes', () => {
+      const source = `${toned}const el = <Panel to`;
+      const item = getJSXPropCompletions(source, source.length, 'file:///test.jsx', makeCtx()).find(i => i.label === 'tone')!;
+      expect(item.insertText).toBe('tone="$1"$0');
     });
   });
 

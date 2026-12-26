@@ -185,6 +185,33 @@ function resolveRecordFields(
 }
 
 /**
+ * The string literals a type allows (a union keeps them sorted): `"a" | "b"`,
+ * also through aliases (`Tone`) and next to other members (`| Undefined`).
+ */
+function literalValuesOf(t: Type, result: InferenceResult): string[] {
+  const labels = new Set<string>();
+  const seen = new Set<string>();
+  const expand = (member: Type): void => {
+    const r = result.substitution.apply(member);
+    if (r.tag === 'TLabel' && r.kind === 'lit') {
+      labels.add(r.value);
+      return;
+    }
+    if (r.tag !== 'TCon') return;
+    if (r.name === T_UNION) {
+      for (const b of r.args) expand(b);
+      return;
+    }
+    if (seen.has(r.name)) return;
+    seen.add(r.name);
+    const alias = result.typeAliases.get(r.name);
+    if (alias) expand(alias.type);
+  };
+  expand(t);
+  return [...labels];
+}
+
+/**
  * Walk backwards from `offset` to find the `(` of an enclosing call expression
  * along with the active argument index (number of top-level commas seen).
  * Returns null when no enclosing `(` exists at depth 0.
@@ -327,6 +354,8 @@ export function findJsxOpeningTagContext(source: string, offset: number): JsxOpe
       braceDepth--;
       continue;
     }
+    // The expression of an earlier prop (`actions={<Button />}`, `onPick={x => f(x)}`).
+    if (braceDepth > 0) continue;
     // Characters that cannot occur in an attribute region outside strings
     // and braces — we are not inside an opening tag.
     if (ch === '>' || ch === ';' || ch === '(' || ch === ')' || ch === ',') return null;
@@ -570,7 +599,8 @@ export function getJSXPropCompletions(
     if (present.has(name)) continue;
     if (partial && !name.startsWith(partial)) continue;
     const fieldType = result.substitution.apply(rawType);
-    const isString = fieldType.tag === 'TCon' && fieldType.name === 'String';
+    const isString = (fieldType.tag === 'TCon' && fieldType.name === 'String')
+      || literalValuesOf(fieldType, result).length > 0;
     items.push({
       label: name,
       kind: CompletionItemKind.Field,
@@ -581,6 +611,114 @@ export function getJSXPropCompletions(
     });
   }
   return items;
+}
+
+/** Result of locating the cursor inside the string value of a JSX attribute. */
+export interface JsxAttrStringContext {
+  tag: JsxOpeningTagContext;
+  attrName: string;
+  quote: string;
+  /** Offset just after the opening quote. */
+  valueStart: number;
+  /** The value sits in an expression container (`tone={"…"}`). */
+  braced: boolean;
+}
+
+/**
+ * Locate the cursor inside a string that is the value of a JSX attribute:
+ * `tone="|"`, `tone={"|"}` and `tone={busy ? "|" : "plain"}`.  A string that
+ * is only part of the expression (`tone={pick("|")}`, `{x === "|"}`) is not.
+ */
+export function findJsxAttrStringContext(source: string, offset: number): JsxAttrStringContext | null {
+  const lineStart = source.lastIndexOf('\n', offset - 1) + 1;
+  let valueStart = -1;
+  let quote = '';
+  for (let i = lineStart; i < offset; i++) {
+    const ch = source[i];
+    if (quote === '') {
+      if (ch === '"' || ch === '\'') { quote = ch; valueStart = i + 1; }
+    } else if (ch === quote) quote = '';
+  }
+  // An apostrophe in JSX text (`don't`) shifts the pairing on its line; the
+  // nearest quote preceded by `=` then still tells where the value starts.
+  if (quote === '' || !/[={?:&|]\s*$/.test(source.slice(0, valueStart - 1))) {
+    const near = /=\s*(["'])[^"'\n]*$/.exec(source.slice(lineStart, offset));
+    if (!near) return null;
+    quote = near[1];
+    valueStart = lineStart + near.index + near[0].indexOf(quote) + 1;
+  }
+
+  const before = source.slice(0, valueStart - 1);
+  const direct = /([A-Za-z_$][\w$-]*)\s*=\s*$/.exec(before);
+  const braced = direct ? null : /([A-Za-z_$][\w$-]*)\s*=\s*\{(?:[^{}]*(?:\?|:|&&|\|\|))?\s*$/.exec(before);
+  const attr = direct ?? braced;
+  if (!attr) return null;
+  const tag = findJsxOpeningTagContext(source, attr.index);
+  if (!tag) return null;
+  return { tag, attrName: attr[1], quote, valueStart, braced: braced !== null };
+}
+
+/**
+ * Value completion inside the string of a JSX attribute: `<Badge tone="|"`
+ * offers the string literals the prop's type allows.  Returns null when the
+ * cursor is not in such a string; an empty list is final (a string takes no
+ * identifiers).
+ */
+export function getJSXAttrValueCompletions(
+  source: string,
+  offset: number,
+  uri: string,
+  ctx: CompletionContext,
+): CompletionItem[] | null {
+  const at = findJsxAttrStringContext(source, offset);
+  if (!at) return null;
+  const { tag, attrName, quote, valueStart } = at;
+
+  // The rest of the value goes too, as far as its closing quote.
+  const lineEnd = source.indexOf('\n', offset);
+  const rest = source.slice(offset, lineEnd < 0 ? source.length : lineEnd);
+  const close = /^[^"'<>=]*/.exec(rest)?.[0].length ?? 0;
+  const closed = rest[close] === quote;
+  const valueEnd = closed ? offset + close : offset;
+
+  let values: string[] = [];
+  if (/^[a-z]/.test(tag.tagName) && !tag.tagName.includes('.')) {
+    const entry = getIntrinsicAttrEntries(tag.tagName).find(e => e.name === attrName);
+    if (!entry) return [];
+    values = literalValuesOf(entry.type, runInference(source, uri, ctx));
+  } else {
+    let result = ctx.cachedResult;
+    let tagType = result ? resolveJsxTagType(tag.tagName, result) : null;
+    if (!tagType) {
+      // An unclosed string does not parse: close it, and the tag, at the cursor.
+      const patched = closed
+        ? source
+        : source.slice(0, offset) + quote + (at.braced ? '}' : '') + ' />' + source.slice(offset);
+      result = runInference(patched, uri, ctx);
+      tagType = resolveJsxTagType(tag.tagName, result);
+    }
+    if (!result || !tagType) return [];
+    const propsType = propsRecordOfComponent(tagType, result);
+    const field = propsType && resolveRecordFields(propsType, result)?.find(([name]) => name === attrName);
+    if (!field) return [];
+    values = literalValuesOf(field[1], result);
+  }
+
+  const line = source.slice(0, valueStart).split('\n').length - 1;
+  const lineStart = source.lastIndexOf('\n', valueStart - 1) + 1;
+  const range = {
+    start: { line, character: valueStart - lineStart },
+    end: { line, character: valueEnd - lineStart },
+  };
+  return values.map((value, i) => ({
+    label: value,
+    kind: CompletionItemKind.EnumMember,
+    detail: `${attrName} :: "${value}"`,
+    // An explicit range: a value like `arrow-left` is more than one word.
+    filterText: value,
+    textEdit: TextEdit.replace(range, value),
+    sortText: String(i).padStart(4, '0'),
+  }));
 }
 
 /**
@@ -2220,26 +2358,7 @@ export function getTableSelectorCompletions(
   if (selectorTypes.length === 0) return [];
 
   // 7. Expand selector types: follow alias TCon -> Union -> TLabel-lit leaves.
-  const labels = new Set<string>();
-  const seen = new Set<string>();
-  const expand = (t: Type): void => {
-    const r = result.substitution.apply(t);
-    if (r.tag === 'TLabel' && r.kind === 'lit') {
-      labels.add(r.value);
-      return;
-    }
-    if (r.tag === 'TCon') {
-      if (r.name === T_UNION) {
-        for (const b of r.args) expand(b);
-        return;
-      }
-      if (seen.has(r.name)) return;
-      seen.add(r.name);
-      const alias = result.typeAliases.get(r.name);
-      if (alias) expand(alias.type);
-    }
-  };
-  for (const s of selectorTypes) expand(s);
+  const labels = new Set(selectorTypes.flatMap(t => literalValuesOf(t, result)));
   if (labels.size === 0) return [];
 
   // 8. Filter strings already present between `[` and the cursor.

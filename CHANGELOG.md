@@ -3,6 +3,20 @@
 All notable changes to HinMil are listed here. The project follows
 [semantic versioning](https://semver.org/).
 
+## 0.5.1 — 2026-12-26
+
+### Added
+
+- Completion for the value of a JSX prop: between the quotes of `tone=""` (and
+  in `tone={busy ? "" : "plain"}`) the editor lists the string literals that
+  the type of the prop allows. A prop with such a type is now inserted with
+  quotes.
+
+### Fixed
+
+- Completion of prop names stopped after an earlier prop with an element, a
+  call or a function in it (`actions={<Button />}`).
+
 ## 0.5.0 — 2026-12-25
 
 ### Added

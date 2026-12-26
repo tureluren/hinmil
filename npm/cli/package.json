@@ -1,6 +1,6 @@
 {
   "name": "hinmil",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Type-checking JavaScript with Haskell-like comments: errors while you type, no build step. Command-line checker and language server",
   "license": "MIT",
   "author": "Rafael Tureluren",

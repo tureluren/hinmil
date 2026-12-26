@@ -235,6 +235,24 @@ describe('editor features', () => {
     client.close('server/src/labels.js');
   });
 
+  test('completion between the quotes of a JSX prop lists the literals of its type', async () => {
+    const source = [
+      '// Badge :: { tone :: "calm" | "loud" | Undefined } -> ReactElement',
+      'const Badge = ({ tone }) => <b className={tone}>!</b>;',
+      '// Page :: () -> ReactElement',
+      'export const Page = () => <Badge tone="" />;',
+      '',
+    ].join('\n');
+    const fileUri = client.open('client/src/page.jsx', source);
+    const items = await client.request<Array<{ label: string }>>('textDocument/completion', {
+      textDocument: { uri: fileUri },
+      position: positionOf(source, 'tone="" />', 6),
+      context: { triggerKind: 2, triggerCharacter: '"' },
+    });
+    expect(items.map(i => i.label)).toEqual(['calm', 'loud']);
+    client.close('client/src/page.jsx');
+  });
+
   test('signature help shows the parameters of the called function', async () => {
     const source = 'import { addVat } from "./money";\n\nconst gross = addVat (1250, \n';
     const fileUri = client.open('server/src/gross.js', source);

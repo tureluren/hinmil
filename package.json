@@ -1,7 +1,7 @@
 {
   "name": "hinmil",
   "displayName": "HinMil — Haskell-like types for JavaScript",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Type-checking JavaScript with Haskell-like comments: errors while you type, no build step",
   "publisher": "hinmil",
   "icon": "images/icon.png",

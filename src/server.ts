@@ -55,7 +55,7 @@ import { extractImportModuleSpecifiers } from './commentParser';
 import { scrubSkolems } from './hm/typeUtils';
 import { buildHover, getAliasHoverAtOffset, validIdentLooksLikeArrayMethod, tryArrayLiteralReinfer, getWordAt, isOffsetInAnyAnnotation, isOffsetInComment, getNarrowDirectiveTypeAtOffset, isOffsetInConstraintDirective, reflowHover, buildScopeSeedType, applyDeclaredSchemeDisplay } from './services/hover';
 import { configureModuleExtensions, resolveImportSpecifier, resolveTypeDirectiveSpecifier, extractImportSpecifiers, normalizeArrayLiteralASI, mapOffset, unmapOffset, patchArrayLiteralASI, findTypeDefinitionLocation, positionAt, clearHmSidecarCache, clearInlinePackageCache, clearInlinePackageCacheForPackage, evictHmSidecar, findPackageJson } from './services/files';
-import { getDestructuringCompletions, getImportSpecifierCompletions, getImportPathCompletions, getTypeDirectivePathCompletions, getIdentifierCompletions, getDotCompletions, getBracketStringCompletions, getTableSelectorCompletions, getSumTypeRecordCompletions, getTypeAliasRecordCompletions, getAnnotationTypeCompletions, getAnnotationNameCompletions, getDirectiveCompletions, getJSXPropCompletions, getJSXComponentCompletions, getJSXStyleKeyCompletions, warmWorkspaceExports, invalidateWorkspaceExportEntry, CompletionContext } from './services/completion';
+import { getDestructuringCompletions, getImportSpecifierCompletions, getImportPathCompletions, getTypeDirectivePathCompletions, getIdentifierCompletions, getDotCompletions, getBracketStringCompletions, getTableSelectorCompletions, getSumTypeRecordCompletions, getTypeAliasRecordCompletions, getAnnotationTypeCompletions, getAnnotationNameCompletions, getDirectiveCompletions, getJSXPropCompletions, getJSXAttrValueCompletions, getJSXComponentCompletions, getJSXStyleKeyCompletions, warmWorkspaceExports, invalidateWorkspaceExportEntry, CompletionContext } from './services/completion';
 import { getCodeActions, CodeActionContext } from './services/codeActions';
 import { getDocumentSymbols, DocumentSymbolContext } from './services/documentSymbols';
 import { collectReferences } from './services/references';
@@ -423,7 +423,7 @@ connection.onInitialize((params: InitializeParams): InitializeResult => {
     },
     serverInfo: {
       name: 'hinmil',
-      version: '0.5.0',
+      version: '0.5.1',
     },
   };
 });
@@ -1832,6 +1832,11 @@ connection.onCompletion((params: CompletionParams): CompletionItem[] => {
   // --- Import specifier completion: import { | } from './module' ---
   const importSpecifierItems = getImportSpecifierCompletions(source, offset, uri, ctx);
   if (importSpecifierItems) return importSpecifierItems;
+
+  // --- JSX attribute value: <Badge tone="|" (array = final: inside a
+  //     string no other provider has anything to say) ---
+  const jsxAttrValueItems = getJSXAttrValueCompletions(source, offset, uri, ctx);
+  if (jsxAttrValueItems) return jsxAttrValueItems;
 
   // --- Import path completion: from './|' ---
   const importPathItems = getImportPathCompletions(source, offset, uri, ctx);
